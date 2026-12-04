@@ -1,0 +1,209 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cuckDj="clr-namespace:CuckDJ"
+        x:Class="CuckDJ.MainWindow"
+        Title="CuckDJ"
+        Width="1280" Height="820" MinWidth="980" MinHeight="680"
+        Background="#141519">
+    <Window.Styles>
+        <Style Selector="Border.panel">
+            <Setter Property="Background" Value="#1C1E24" />
+            <Setter Property="BorderBrush" Value="#30333D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14" />
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.muted">
+            <Setter Property="Foreground" Value="#B2B7C5" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Button.compact">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="6,5" />
+        </Style>
+    </Window.Styles>
+    <Grid RowDefinitions="Auto,*,Auto" Margin="18" RowSpacing="12">
+        <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Classes="accent" Content="Otwórz XML" Click="ImportXml" />
+                <Button x:Name="ExportButton" Content="Eksport M3U8"
+                        Click="ExportM3u" IsEnabled="False" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <TextBlock Text="CuckDJ" FontSize="26" FontWeight="SemiBold" />
+                <TextBlock x:Name="VersionText" Classes="muted" VerticalAlignment="Center" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="208,*,1.45*" ColumnSpacing="12">
+            <Border Classes="panel">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="16">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="heading" Text="Projekt" />
+                        <TextBlock x:Name="NoProject" Classes="muted" Text="Brak zapisanych projektów." TextWrapping="Wrap" />
+                        <ComboBox x:Name="ProjectPicker" HorizontalAlignment="Stretch" IsVisible="False"
+                                  PlaceholderText="Wybierz projekt" SelectionChanged="ProjectChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="cuckDj:ProjectRow">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button x:Name="NewProjectButton" Content="Nowy set" Click="NewProject" IsVisible="False" />
+                    </StackPanel>
+                    <StackPanel x:Name="ProjectSettings" Grid.Row="1" Spacing="8" IsVisible="False"
+                                LostFocus="SaveSettings" KeyDown="SettingsKeyDown">
+                        <StackPanel Spacing="3">
+                            <TextBlock Classes="muted" Text="Nazwa projektu" />
+                            <TextBox x:Name="ProjectName" AutomationProperties.Name="Nazwa projektu" />
+                        </StackPanel>
+                        <StackPanel Spacing="3">
+                            <TextBlock Classes="muted" Text="Cel (min)" />
+                            <TextBox x:Name="TargetMinutes" AutomationProperties.Name="Cel w minutach" />
+                        </StackPanel>
+                        <StackPanel Spacing="3">
+                            <TextBlock Classes="muted" Text="Limit różnicy BPM" />
+                            <TextBox x:Name="BpmLimit" AutomationProperties.Name="Limit różnicy BPM" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Grid x:Name="PlaylistSection" Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="8" IsVisible="False">
+                        <TextBlock Classes="heading" Text="Playlisty" />
+                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="PlaylistList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="cuckDj:PlaylistRow">
+                                        <CheckBox IsChecked="{Binding Selected, Mode=OneWay}" Click="PlaylistChanged">
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Classes="panel">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" x:Name="LibraryCount" Classes="muted" VerticalAlignment="Center" />
+                        <TextBlock Classes="heading" Text="Biblioteka" />
+                    </DockPanel>
+                    <TextBox Grid.Row="1" x:Name="SearchBox" PlaceholderText="Szukaj utworu, artysty, gatunku"
+                             AutomationProperties.Name="Szukaj w bibliotece"
+                             TextChanged="SearchChanged" IsVisible="False" />
+                    <ListBox Grid.Row="2" x:Name="LibraryList">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="cuckDj:TrackRecord">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                    <Border Background="Transparent" Width="18" Cursor="Hand" ToolTip.Tip="Przeciągnij do seta"
+                                            PointerPressed="DragHandlePressed">
+                                        <TextBlock Text="⠿" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="3">
+                                        <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding LibraryLine}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Classes="compact" Content="+" Click="AddTrack"
+                                            AutomationProperties.Name="Dodaj utwór do seta" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Grid.Row="2" x:Name="EmptyLibrary" Classes="muted" TextWrapping="Wrap"
+                               TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               IsHitTestVisible="False" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Classes="panel">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+                    <DockPanel x:Name="SetHeader">
+                        <TextBlock DockPanel.Dock="Right" x:Name="SetSummary" Classes="muted" VerticalAlignment="Center" />
+                        <TextBlock Classes="heading" Text="Setlista" />
+                    </DockPanel>
+                    <Grid Grid.Row="1" x:Name="EnergySection" RowDefinitions="Auto,Auto" RowSpacing="4" IsVisible="False">
+                        <TextBlock Classes="muted" Text="Energia seta · 1–10" />
+                        <Canvas Grid.Row="1" x:Name="EnergyChart" Height="48" ClipToBounds="True" SizeChanged="ChartResized" />
+                    </Grid>
+                    <Grid Grid.Row="2" Background="Transparent" DragDrop.AllowDrop="True"
+                          DragDrop.DragOver="SetDragOver" DragDrop.Drop="SetDrop" DragDrop.DragLeave="SetDragLeave">
+                        <ListBox x:Name="SetList">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="cuckDj:SetEntry">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                        <Border Background="Transparent" Width="18" Cursor="Hand" ToolTip.Tip="Przeciągnij, aby zmienić kolejność"
+                                                PointerPressed="DragHandlePressed">
+                                            <TextBlock Text="⠿" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="3">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Artist}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding DetailLine}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Spacing="2">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                                                <Button Classes="compact" Content="↑" Click="MoveUp" AutomationProperties.Name="Przenieś w górę" />
+                                                <Button Classes="compact" Content="↓" Click="MoveDown" AutomationProperties.Name="Przenieś w dół" />
+                                                <Button Classes="compact" Content="Podmień" Click="ReplaceTrack" />
+                                                <Button Classes="compact" Content="×" Click="RemoveTrack" AutomationProperties.Name="Usuń utwór" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                                <TextBlock Classes="muted" Text="{Binding Energy, StringFormat='Energia {0}/10'}" VerticalAlignment="Center" />
+                                                <Slider Width="92" Minimum="1" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                        Value="{Binding Energy, Mode=OneWay}" ValueChanged="EnergyChanged" AutomationProperties.Name="Energia utworu" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="EmptySet" Classes="muted" TextWrapping="Wrap" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+                            <Border x:Name="DropMarker" Height="2" Background="#C3F385" IsVisible="False" />
+                        </Canvas>
+                    </Grid>
+                    <Expander Grid.Row="3" x:Name="RecommendationPanel" Header="Propozycje następnego utworu"
+                              IsExpanded="True" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                            <TextBlock x:Name="RecommendationHint" Classes="muted" TextWrapping="Wrap" />
+                            <ListBox Grid.Row="1" x:Name="RecommendationList" MaxHeight="158">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="cuckDj:Recommendation">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                            <StackPanel Spacing="3">
+                                                <TextBlock Text="{Binding Track.ArtistTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Reason}" Classes="muted" TextWrapping="Wrap" />
+                                                <Expander Header="Szczegóły wyniku" Padding="0">
+                                                    <TextBlock Text="{Binding ScoreBreakdown}" Classes="muted" TextWrapping="Wrap" />
+                                                </Expander>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                                                <TextBlock Text="{Binding Score, StringFormat='{}{0}/100'}" Foreground="#C3F385" VerticalAlignment="Center" />
+                                                <Button Classes="compact" Content="+" Click="AddRecommendedTrack" AutomationProperties.Name="Dodaj proponowany utwór" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Expander>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="2" x:Name="StatusText" Classes="muted" TextWrapping="Wrap" />
+    </Grid>
+</Window>

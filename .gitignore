@@ -1,0 +1,8 @@
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/
+Uwp.Local.props
+AppPackages/
+.uwp-toolchain/
