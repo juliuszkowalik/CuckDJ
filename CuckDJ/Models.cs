@@ -23,7 +23,7 @@ namespace CuckDJ
         public int TargetMinutes { get; set; }
         public double BpmLimit { get; set; }
         public string CreatedUtc { get; set; }
-        [Ignore] public string Summary { get { return (SourceFile == null ? "Projekt lokalny" : "rekordbox XML") + " · cel " + TargetMinutes + " min"; } }
+        [Ignore] public string Summary { get { return (SourceFile == null ? "Local project" : "rekordbox XML") + " · target " + TargetMinutes + " min"; } }
         public event PropertyChangedEventHandler PropertyChanged;
     }
 
@@ -55,8 +55,10 @@ namespace CuckDJ
         public int DurationSeconds { get; set; }
         public string FilePath { get; set; }
         public int Energy { get; set; }
+        [Ignore] public bool CanPreview => OperatingSystem.IsWindows() && !String.IsNullOrEmpty(FilePath)
+            && Path.IsPathFullyQualified(FilePath) && Path.GetPathRoot(FilePath)?.Length == 3 && File.Exists(FilePath);
         [Ignore] public string DurationLabel { get { return TimeLabel(DurationSeconds); } }
-        [Ignore] public string ArtistLabel { get { return String.IsNullOrWhiteSpace(Artist) ? "Nieznany artysta" : Artist; } }
+        [Ignore] public string ArtistLabel { get { return String.IsNullOrWhiteSpace(Artist) ? "Unknown artist" : Artist; } }
         [Ignore] public string ArtistTitle { get { return String.IsNullOrWhiteSpace(Artist) ? Title : Artist + " — " + Title; } }
         [Ignore] public string LibraryLine
         {
@@ -103,7 +105,7 @@ namespace CuckDJ
             set { if (energy != value) { energy = value; OnPropertyChanged(); } }
         }
         [Ignore] public TrackRecord Track { get; set; }
-        [Ignore] public string Title { get { return Track == null ? "Utwór" : Track.Title; } }
+        [Ignore] public string Title { get { return Track == null ? "Track" : Track.Title; } }
         [Ignore] public string Artist { get { return Track == null ? "" : Track.ArtistLabel; } }
         [Ignore] public string DetailLine { get { return Track == null ? "" : Track.LibraryLine; } }
         public event PropertyChangedEventHandler PropertyChanged;

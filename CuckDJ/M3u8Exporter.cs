@@ -20,8 +20,8 @@ namespace CuckDJ
                 var track = entry.Track;
                 if (track == null) continue;
                 var path = track.FilePath ?? "";
-                if (String.IsNullOrWhiteSpace(path)) missing.Add(track.Title + " — ścieżka nieobecna w XML");
-                else if (path.IndexOfAny(new[] { '\r', '\n' }) >= 0) missing.Add(track.Title + " — nieprawidłowa ścieżka");
+                if (String.IsNullOrWhiteSpace(path)) missing.Add(track.Title + " — path missing from XML");
+                else if (path.IndexOfAny(new[] { '\r', '\n' }) >= 0) missing.Add(track.Title + " — invalid path");
                 else
                 {
                     if (fileExists != null && !fileExists(path)) missing.Add(track.Title + " — " + path);

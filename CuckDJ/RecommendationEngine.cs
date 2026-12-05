@@ -32,13 +32,13 @@ namespace CuckDJ
                 var energyPoints = Math.Max(0, 20 - (int)Math.Round(Math.Abs(candidate.Energy - energyTarget) * 3.0));
                 var rawScore = bpmPoints + keyPoints + genrePoints + energyPoints;
                 var score = (int)Math.Round(rawScore * 100.0 / 92.0);
-                var keyRelation = previous.Camelot == candidate.Camelot ? "ten sam klucz" :
-                    previous.Camelot.Substring(previous.Camelot.Length - 1) == candidate.Camelot.Substring(candidate.Camelot.Length - 1) ? "sąsiedni Camelot" : "względny major/minor";
+                var keyRelation = previous.Camelot == candidate.Camelot ? "same key" :
+                    previous.Camelot.Substring(previous.Camelot.Length - 1) == candidate.Camelot.Substring(candidate.Camelot.Length - 1) ? "adjacent Camelot key" : "relative major/minor";
                 var tempoDescription = Math.Round(gap, 1).ToString("0.#", CultureInfo.InvariantCulture) + " BPM" +
                                        (Math.Abs(previous.Bpm - candidate.Bpm) > gap + 0.1 ? " (½/2×)" : "");
-                var reason = "Tempo " + tempoDescription + " · " + keyRelation + " · energia " + candidate.Energy + "/10 (cel " + energyTarget + ")";
-                var breakdown = "Tempo " + bpmPoints + "/40  ·  Tonacja " + keyPoints + "/24  ·  Gatunek " + genrePoints + "/8  ·  Energia " + energyPoints + "/20\n" +
-                                "Dopuszczalny BPM ±" + bpmLimit.ToString("0.#", CultureInfo.InvariantCulture) + "; half-time/double-time włączone. Zgodność Camelota: ten sam, sąsiedni numer lub względny major/minor.";
+                var reason = "Tempo difference " + tempoDescription + " · " + keyRelation + " · energy " + candidate.Energy + "/10 (target " + energyTarget + ")";
+                var breakdown = "Tempo " + bpmPoints + "/40  ·  Key " + keyPoints + "/24  ·  Genre " + genrePoints + "/8  ·  Energy " + energyPoints + "/20\n" +
+                    "BPM difference limit ±" + bpmLimit.ToString("0.#", CultureInfo.InvariantCulture) + " with half-time and double-time matching. Compatible keys include the same key, adjacent Camelot keys, and relative major/minor keys.";
                 ranked.Add(new CandidateScore
                 {
                     BpmGap = gap,

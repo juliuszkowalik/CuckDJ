@@ -218,7 +218,7 @@ namespace CuckDJ
         {
             return new ProjectRow
             {
-                Name = String.IsNullOrWhiteSpace(name) ? "Nowy set" : name.Trim(),
+                Name = String.IsNullOrWhiteSpace(name) ? "New Set" : name.Trim(),
                 SourceFile = sourceFile,
                 TargetMinutes = 60,
                 BpmLimit = 8,

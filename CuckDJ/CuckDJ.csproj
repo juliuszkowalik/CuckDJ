@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageReference Include="NAudio" Version="3.3.0" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <None Update="NAudio-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -26,9 +26,9 @@ namespace CuckDJ
             using (var reader = XmlReader.Create(xmlStream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
                 document = XDocument.Load(reader);
             if (document.Root == null || document.Root.Name.LocalName != "DJ_PLAYLISTS")
-                throw new InvalidDataException("Plik nie jest eksportem XML rekordboxa (brak DJ_PLAYLISTS).");
+                throw new InvalidDataException("The file is missing the DJ_PLAYLISTS element required by rekordbox XML.");
             var collection = document.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "COLLECTION");
-            if (collection == null) throw new InvalidDataException("W pliku nie znaleziono sekcji COLLECTION rekordboxa.");
+            if (collection == null) throw new InvalidDataException("The rekordbox XML is missing its COLLECTION section.");
 
             var result = new ImportedLibrary();
             var knownKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -41,7 +41,7 @@ namespace CuckDJ
                 result.Tracks.Add(new TrackRecord
                 {
                     SourceKey = key,
-                    Title = First(Attr(element, "Name"), "Nieznany utwór"),
+                    Title = First(Attr(element, "Name"), "Unknown track"),
                     Artist = Attr(element, "Artist").Trim(),
                     Bpm = bpm,
                     Tonality = rawKey,
@@ -52,7 +52,7 @@ namespace CuckDJ
                     Energy = EstimateEnergy(bpm, Attr(element, "Genre"), Attr(element, "Name"))
                 });
             }
-            if (result.Tracks.Count == 0) throw new InvalidDataException("Sekcja COLLECTION nie zawiera utworów z TrackID.");
+            if (result.Tracks.Count == 0) throw new InvalidDataException("The COLLECTION section contains no tracks with a TrackID.");
 
             var root = document.Root.Elements().FirstOrDefault(e => e.Name.LocalName == "PLAYLISTS");
             if (root != null)
@@ -70,7 +70,7 @@ namespace CuckDJ
                 result.Playlists.Add(new ImportedPlaylist
                 {
                     SourceKey = "library",
-                    Name = "Cała biblioteka",
+                    Name = "Entire Library",
                     TrackKeys = result.Tracks.Select(t => t.SourceKey).ToList()
                 });
             }
@@ -81,7 +81,7 @@ namespace CuckDJ
             Dictionary<string, string> locationKeys, ref int ordinal)
         {
             var type = Attr(node, "Type");
-            var name = First(Attr(node, "Name"), "Playlista");
+            var name = First(Attr(node, "Name"), "Playlist");
             var path = folder.Length == 0 ? name : folder + " / " + name;
             if (type == "1")
             {

@@ -15,10 +15,10 @@ W Riderze otwórz `CuckDJ.slnx` i uruchom projekt `CuckDJ` jako aplikację .NET.
 
 ## Układanie seta
 
-1. Wyeksportuj bibliotekę rekordboxa jako XML. W aplikacji kliknij **Otwórz XML** i zaznacz playlisty, których chcesz użyć.
-2. Ustaw nazwę projektu, docelowy czas i limit różnicy BPM. Użyj klawisza Enter lub przejdź do innego pola, aby zapisać ustawienia. **Nowy set** tworzy pustą setlistę z playlistami i ustawieniami aktywnego projektu.
+1. Wyeksportuj bibliotekę rekordboxa jako XML. W aplikacji kliknij **Open XML** i zaznacz playlisty, których chcesz użyć.
+2. Ustaw nazwę projektu, docelowy czas i limit różnicy BPM. Użyj klawisza Enter lub przejdź do innego pola, aby zapisać ustawienia. **New Set** tworzy pustą setlistę z playlistami i ustawieniami aktywnego projektu.
 3. Dodaj pierwszy utwór z biblioteki przyciskiem **+** lub przeciągnij go za uchwyt. Kolejne utwory możesz wybierać z biblioteki albo z listy propozycji. Użyj strzałek lub przeciągnij uchwyt utworu, aby zmienić kolejność. Możesz także podmienić utwór, usunąć go lub ustawić jego energię w skali 1–10.
-4. Kliknij **Eksport M3U8**, aby zapisać setlistę w UTF-8 w kolejności widocznej w aplikacji. Jeśli plik muzyczny jest niedostępny, eksport zachowuje jego znaną ścieżkę i pokazuje ostrzeżenie. Utwory bez ścieżki są pomijane z ostrzeżeniem.
+4. Kliknij **Export M3U8**, aby zapisać setlistę w UTF-8 w kolejności widocznej w aplikacji. Jeśli plik muzyczny jest niedostępny, eksport zachowuje jego znaną ścieżkę i pokazuje ostrzeżenie. Utwory bez ścieżki są pomijane z ostrzeżeniem.
 
 Propozycje uwzględniają tempo z korektą half-time i double-time, zgodność tonacji Camelota, gatunek oraz dopasowanie do krzywej energii. W szczegółach wyniku można sprawdzić, skąd wzięła się punktacja.
 

@@ -19,8 +19,8 @@ public sealed partial class MainWindow : Window
     private static readonly DataFormat<SetEntry> SetDrag = DataFormat.CreateInProcessFormat<SetEntry>("vibe-set-entry");
     private static readonly IBrush EnergyBrush = new SolidColorBrush(Color.Parse("#C3F385"));
     private static readonly IBrush ChartGridBrush = new SolidColorBrush(Color.Parse("#343740"));
-    private static readonly FilePickerFileType XmlFile = new("XML rekordboxa") { Patterns = ["*.xml"] };
-    private static readonly FilePickerFileType M3uFile = new("Playlista M3U8") { Patterns = ["*.m3u8"] };
+    private static readonly FilePickerFileType XmlFile = new("rekordbox XML") { Patterns = ["*.xml"] };
+    private static readonly FilePickerFileType M3uFile = new("M3U8 playlist") { Patterns = ["*.m3u8"] };
 
     private readonly LocalDatabase database;
     private readonly ObservableCollection<ProjectRow> projects;
@@ -38,7 +38,11 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         VersionText.Text = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         this.database = database;
-        Closed += (_, _) => this.database.Dispose();
+        Closed += (_, _) =>
+        {
+            StopPreview();
+            this.database.Dispose();
+        };
         projects = new ObservableCollection<ProjectRow>(database.GetProjects());
         ProjectPicker.ItemsSource = projects;
         SetList.ItemsSource = entries;
@@ -57,7 +61,7 @@ public sealed partial class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Otwórz XML rekordboxa",
+                Title = "Open rekordbox XML",
                 FileTypeFilter = [XmlFile]
             });
             if (files.Count == 0) return;
@@ -69,11 +73,11 @@ public sealed partial class MainWindow : Window
             var imported = database.ImportProject(System.IO.Path.GetFileNameWithoutExtension(file.Name),
                 file.TryGetLocalPath() ?? file.Name, library);
             ShowNewProject(imported);
-            StatusText.Text = $"Zaimportowano {library.Tracks.Count} utworów · {library.Playlists.Count} playlist.";
+            StatusText.Text = $"Import complete · Tracks: {library.Tracks.Count} · Playlists: {library.Playlists.Count}";
         }
         catch (Exception exception)
         {
-            if (IsVisible) await ShowMessage("Nie udało się zaimportować XML", exception.Message);
+            if (IsVisible) await ShowMessage("Could not import XML", exception.Message);
         }
     }
 
@@ -81,7 +85,7 @@ public sealed partial class MainWindow : Window
     {
         if (project == null) return;
         CommitSettings();
-        ShowNewProject(database.CreateProject($"Nowy set {DateTime.Now:dd.MM HH:mm}", project));
+        ShowNewProject(database.CreateProject($"New Set {DateTime.Now:dd.MM HH:mm}", project));
     }
 
     private void ShowNewProject(ProjectRow created)
@@ -93,6 +97,7 @@ public sealed partial class MainWindow : Window
     private void ProjectChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ProjectPicker.SelectedItem is not ProjectRow selected) return;
+        if (project?.Id != selected.Id) StopPreview();
         project = selected;
         ShowSettings();
         NoProject.IsVisible = false;
@@ -104,7 +109,7 @@ public sealed partial class MainWindow : Window
         PlaylistList.ItemsSource = database.GetPlaylists(project.Id);
         RefreshLibrary();
         RefreshSet();
-        StatusText.Text = $"Otwarty projekt „{project.Name}”.";
+        StatusText.Text = $"Opened “{project.Name}”.";
     }
 
     private void ShowSettings()
@@ -172,9 +177,9 @@ public sealed partial class MainWindow : Window
         LibraryList.ItemsSource = tracks;
         LibraryCount.Text = project == null ? "" : tracks.Count.ToString(CultureInfo.CurrentCulture);
         EmptyLibrary.IsVisible = tracks.Count == 0;
-        EmptyLibrary.Text = project == null ? "Otwórz XML rekordboxa, aby dodać bibliotekę."
-            : string.IsNullOrWhiteSpace(SearchBox.Text) ? "Zaznacz playlistę zawierającą utwory."
-            : "Brak utworów pasujących do wyszukiwania.";
+        EmptyLibrary.Text = project == null ? "Open a rekordbox XML export to add your library."
+            : string.IsNullOrWhiteSpace(SearchBox.Text) ? "Select a playlist that contains tracks."
+            : "No tracks match your search.";
     }
 
     private void RefreshSet()
@@ -193,9 +198,10 @@ public sealed partial class MainWindow : Window
         var seconds = entries.Sum(entry => (long)(entry.Track?.DurationSeconds ?? 0));
         SetSummary.Text = project == null ? "" : $"{entries.Count} · {TimeLabel(seconds)} / {TimeLabel(project.TargetMinutes * 60L)}";
         EmptySet.IsVisible = entries.Count == 0;
-        EmptySet.Text = project == null ? "Brak utworów w secie." : "Dodaj pierwszy utwór z biblioteki.";
+        EmptySet.Text = project == null ? "No tracks in the setlist." : "Add your first track from the library.";
         EnergySection.IsVisible = entries.Count > 0;
         ExportButton.IsEnabled = entries.Count > 0;
+        ClearSetButton.IsEnabled = entries.Count > 0;
     }
 
     private static string TimeLabel(long seconds) =>
@@ -217,10 +223,10 @@ public sealed partial class MainWindow : Window
         var elapsed = entries.Sum(entry => (double)(entry.Track?.DurationSeconds ?? 0));
         var energy = RecommendationEngine.EnergyTarget(elapsed / Math.Max(60, project.TargetMinutes * 60.0));
         RecommendationHint.Text = last == null || last.Bpm <= 0 || string.IsNullOrWhiteSpace(last.Camelot)
-            ? "Ostatni utwór nie ma BPM lub rozpoznanej tonacji."
+            ? "The last track has no BPM or recognized key."
             : recommendations.Count == 0
-                ? "Brak zgodnych propozycji. Sprawdź playlisty i limit BPM."
-                : $"Cel energii następnego utworu · {energy}/10";
+                ? "No matching tracks. Check the selected playlists and the BPM limit."
+                : $"Target energy for the next track · {energy}/10";
     }
 
     private void AddTrack(object sender, RoutedEventArgs e)
@@ -238,11 +244,11 @@ public sealed partial class MainWindow : Window
         if (track.ProjectId != project?.Id) return false;
         if (!database.AddToSet(project.Id, track.Id, index))
         {
-            StatusText.Text = "Ten utwór jest już w secie.";
+            StatusText.Text = "This track is already in the setlist.";
             return false;
         }
         RefreshSet();
-        StatusText.Text = $"Dodano „{track.Title}”.";
+        StatusText.Text = $"Added “{track.Title}”.";
         return true;
     }
 
@@ -251,6 +257,29 @@ public sealed partial class MainWindow : Window
         if (sender is not Control { DataContext: SetEntry entry } || !entries.Contains(entry)) return;
         database.RemoveFromSet(project.Id, entry.Id);
         RefreshSet();
+    }
+
+    private async void ClearSetlist(object sender, RoutedEventArgs e)
+    {
+        var currentProject = project;
+        if (currentProject == null || entries.Count == 0) return;
+
+        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true };
+        var clear = new Button { Content = "Clear Setlist" };
+        var message = new TextBlock
+        {
+            Text = $"Remove every track from the setlist for “{currentProject.Name}”?",
+            TextWrapping = TextWrapping.Wrap,
+            MaxWidth = 480
+        };
+        var dialog = CreateDialog("Clear Setlist", message, cancel, clear);
+        cancel.Click += (_, _) => dialog.Close(false);
+        clear.Click += (_, _) => dialog.Close(true);
+        if (!await dialog.ShowDialog<bool>(this) || project?.Id != currentProject.Id) return;
+
+        database.SaveSetOrder(currentProject.Id, []);
+        RefreshSet();
+        StatusText.Text = "Setlist cleared.";
     }
 
     private void MoveUp(object sender, RoutedEventArgs e) => MoveTrack(sender, -1);
@@ -282,7 +311,7 @@ public sealed partial class MainWindow : Window
             .Where(track => !entries.Any(existing => LocalDatabase.IsDuplicate(existing.Track, track))).ToList();
         if (choices.Count == 0)
         {
-            StatusText.Text = "Brak dostępnych utworów do podmiany.";
+            StatusText.Text = "No replacement tracks are available.";
             return;
         }
 
@@ -292,9 +321,9 @@ public sealed partial class MainWindow : Window
             SelectedIndex = 0,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
         };
-        var replace = new Button { Content = "Podmień", IsDefault = true };
-        var cancel = new Button { Content = "Anuluj", IsCancel = true };
-        var dialog = CreateDialog("Podmień utwór", picker, replace, cancel);
+        var replace = new Button { Content = "Replace", IsDefault = true };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var dialog = CreateDialog("Replace Track", picker, replace, cancel);
         replace.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
         if (await dialog.ShowDialog<bool>(this) && picker.SelectedIndex >= 0 && entries.Contains(entry))
@@ -442,9 +471,9 @@ public sealed partial class MainWindow : Window
         {
             var selection = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
             {
-                Title = "Eksport M3U8",
+                Title = "Export M3U8",
                 DefaultExtension = "m3u8",
-                SuggestedFileName = fileName.Length == 0 ? "Setlista" : fileName,
+                SuggestedFileName = fileName.Length == 0 ? "Setlist" : fileName,
                 FileTypeChoices = [M3uFile],
                 ShowOverwritePrompt = true
             });
@@ -458,17 +487,17 @@ public sealed partial class MainWindow : Window
                 await stream.WriteAsync(Encoding.UTF8.GetBytes(export.Content));
             }
             if (!IsVisible) return;
-            StatusText.Text = $"Wyeksportowano „{file.Name}” · {snapshot.Count} utworów w secie.";
+            StatusText.Text = $"Exported “{file.Name}” · Tracks: {snapshot.Count}";
             if (export.MissingPaths.Count > 0)
             {
                 var preview = string.Join("\n", export.MissingPaths.Take(12));
-                if (export.MissingPaths.Count > 12) preview += $"\n… i {export.MissingPaths.Count - 12} kolejnych.";
-                await ShowMessage("Niedostępne ścieżki", preview);
+                if (export.MissingPaths.Count > 12) preview += $"\n… and {export.MissingPaths.Count - 12} more.";
+                await ShowMessage("Unavailable Track Paths", preview);
             }
         }
         catch (Exception exception)
         {
-            if (IsVisible) await ShowMessage("Nie udało się wyeksportować M3U8", exception.Message);
+            if (IsVisible) await ShowMessage("Could not export M3U8", exception.Message);
         }
     }
 
