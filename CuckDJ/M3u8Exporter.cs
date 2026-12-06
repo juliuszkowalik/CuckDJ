@@ -7,6 +7,9 @@ namespace CuckDJ
     {
         public string Content { get; set; }
         public List<string> MissingPaths { get; set; }
+        public int ReadyCount { get; set; }
+        public int UnavailableCount { get; set; }
+        public int OmittedCount { get; set; }
     }
 
     public static class M3u8Exporter
@@ -15,22 +18,35 @@ namespace CuckDJ
         {
             var content = new StringBuilder("#EXTM3U\r\n");
             var missing = new List<string>();
+            var ready = 0;
+            var unavailable = 0;
+            var omitted = 0;
             foreach (var entry in entries)
             {
                 var track = entry.Track;
-                if (track == null) continue;
-                var path = track.FilePath ?? "";
-                if (String.IsNullOrWhiteSpace(path)) missing.Add(track.Title + " — path missing from XML");
-                else if (path.IndexOfAny(new[] { '\r', '\n' }) >= 0) missing.Add(track.Title + " — invalid path");
-                else
+                var name = track?.ArtistTitle ?? $"Track #{entry.Position}";
+                var path = track?.FilePath;
+                if (string.IsNullOrWhiteSpace(path) || path.IndexOfAny(['\r', '\n', '\0']) >= 0)
                 {
-                    if (fileExists != null && !fileExists(path)) missing.Add(track.Title + " — " + path);
-                    content.Append("#EXTINF:").Append(Math.Max(0, track.DurationSeconds).ToString(CultureInfo.InvariantCulture))
-                        .Append(',').Append(track.ArtistTitle.Replace('\r', ' ').Replace('\n', ' ')).Append("\r\n");
-                    content.Append(path).Append("\r\n");
+                    omitted++;
+                    missing.Add($"{name} · {(string.IsNullOrWhiteSpace(path) ? "No audio path" : "Invalid audio path")}");
+                    continue;
                 }
+                if (fileExists != null && !fileExists(path))
+                {
+                    unavailable++;
+                    missing.Add($"{name} · {path}");
+                }
+                else ready++;
+                content.Append("#EXTINF:").Append(Math.Max(0, track.DurationSeconds).ToString(CultureInfo.InvariantCulture))
+                    .Append(',').Append(name.Replace('\r', ' ').Replace('\n', ' ')).Append("\r\n");
+                content.Append(path).Append("\r\n");
             }
-            return new M3uExportResult { Content = content.ToString(), MissingPaths = missing };
+            return new M3uExportResult
+            {
+                Content = content.ToString(), MissingPaths = missing,
+                ReadyCount = ready, UnavailableCount = unavailable, OmittedCount = omitted
+            };
         }
     }
 }

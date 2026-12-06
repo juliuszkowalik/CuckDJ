@@ -1,72 +1,94 @@
-using System.Globalization;
-
 namespace CuckDJ
 {
     public static class RecommendationEngine
     {
-        public static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set, double bpmLimit, int targetMinutes)
+        public static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
+            double bpmLimit)
         {
-            if (set == null || set.Count == 0) return new List<Recommendation>();
-            var previous = set[set.Count - 1].Track;
-            if (previous == null || previous.Bpm <= 0 || String.IsNullOrWhiteSpace(previous.Camelot)) return new List<Recommendation>();
+            return set == null || set.Count == 0 ? [] : Recommend(candidates, set, set.Count, false, bpmLimit).Take(5).ToList();
+        }
 
-            var elapsed = set.Sum(e => e.Track == null ? 0 : e.Track.DurationSeconds);
-            var energyTarget = EnergyTarget(Math.Min(1.0, elapsed / Math.Max(60.0, targetMinutes * 60.0)));
+        internal static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
+            int position, bool replace, double bpmLimit, bool allowSameArtist = false, bool showAll = false)
+        {
+            return Recommend(candidates, set, position, replace, new BpmRange(-bpmLimit, bpmLimit), allowSameArtist, showAll);
+        }
+
+        internal static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
+            int position, bool replace, BpmRange range, bool allowSameArtist = false, bool showAll = false)
+        {
+            var previous = position > 0 ? set[position - 1].Track : null;
+            var nextIndex = replace ? position + 1 : position;
+            var next = nextIndex < set.Count ? set[nextIndex].Track : null;
             var used = new HashSet<int>(set.Select(e => e.TrackId));
             var usedPaths = new HashSet<string>(set.Where(e => e.Track != null && !String.IsNullOrWhiteSpace(e.Track.FilePath))
                 .Select(e => e.Track.FilePath), TrackRecord.FilePathComparer);
-            var ranked = new List<CandidateScore>();
+            var ranked = new List<(Recommendation Item, double TempoDeviation)>();
 
             foreach (var candidate in candidates)
             {
-                if (candidate == null || used.Contains(candidate.Id) || usedPaths.Contains(candidate.FilePath) || candidate.Bpm <= 0) continue;
-                if (String.IsNullOrWhiteSpace(candidate.Camelot)) continue;
-                if (SameArtist(candidate.Artist, previous.Artist)) continue;
-                var gap = EffectiveBpmGap(previous.Bpm, candidate.Bpm);
-                if (gap > Math.Max(0, bpmLimit)) continue;
-                if (!HarmonicRules.IsCompatible(previous.Camelot, candidate.Camelot)) continue;
+                if (candidate == null || used.Contains(candidate.Id) || usedPaths.Contains(candidate.FilePath)) continue;
+                var before = previous == null ? null : EvaluateTransition(previous, candidate, range, allowSameArtist);
+                var after = next == null ? null : EvaluateTransition(candidate, next, range, allowSameArtist);
+                var comparisons = new[] { before, after }.OfType<TransitionScore>().ToArray();
+                var hasTransitionScore = comparisons.Any(match => match.TempoDeviation.HasValue || match.Key.HasValue);
+                if (!showAll && (!hasTransitionScore || comparisons.Any(match => !match.Allowed))) continue;
 
-                var bpmPoints = Math.Max(0, 40 - (int)Math.Round(gap * 4));
-                var keyPoints = HarmonicRules.Score(previous.Camelot, candidate.Camelot);
-                var genrePoints = GenreScore(previous.Genre, candidate.Genre);
-                var energyPoints = Math.Max(0, 20 - (int)Math.Round(Math.Abs(candidate.Energy - energyTarget) * 3.0));
-                var rawScore = bpmPoints + keyPoints + genrePoints + energyPoints;
-                var score = (int)Math.Round(rawScore * 100.0 / 92.0);
-                var keyRelation = previous.Camelot == candidate.Camelot ? "same key" :
-                    previous.Camelot.Substring(previous.Camelot.Length - 1) == candidate.Camelot.Substring(candidate.Camelot.Length - 1) ? "adjacent Camelot key" : "relative major/minor";
-                var tempoDescription = Math.Round(gap, 1).ToString("0.#", CultureInfo.InvariantCulture) + " BPM" +
-                                       (Math.Abs(previous.Bpm - candidate.Bpm) > gap + 0.1 ? " (½/2×)" : "");
-                var reason = "Tempo difference " + tempoDescription + " · " + keyRelation + " · energy " + candidate.Energy + "/10 (target " + energyTarget + ")";
-                var breakdown = "Tempo " + bpmPoints + "/40  ·  Key " + keyPoints + "/24  ·  Genre " + genrePoints + "/8  ·  Energy " + energyPoints + "/20\n" +
-                    "BPM difference limit ±" + bpmLimit.ToString("0.#", CultureInfo.InvariantCulture) + " with half-time and double-time matching. Compatible keys include the same key, adjacent Camelot keys, and relative major/minor keys.";
-                ranked.Add(new CandidateScore
+                var tempo = AveragePoints(comparisons.Select(match => match.Tempo));
+                var key = AveragePoints(comparisons.Select(match => match.Key));
+                var genre = AveragePoints(comparisons.Select(match => match.Genre));
+                var score = (int)Math.Round(((tempo ?? 0) + (key ?? 0) + (genre ?? 0)) * 100.0 / 72);
+                var breakdown = $"{Points(tempo, 40)} · {Points(key, 24)} · {Points(genre, 8)}";
+                var tempoDeviation = comparisons.Select(match => match.TempoDeviation)
+                    .OfType<double>().DefaultIfEmpty(double.MaxValue).Average();
+                var item = new Recommendation
                 {
-                    BpmGap = gap,
-                    Recommendation = new Recommendation { Track = candidate, Score = score, Reason = reason, ScoreBreakdown = breakdown }
-                });
+                    Track = candidate, Score = score, HasTransitionScore = hasTransitionScore, ScoreBreakdown = breakdown
+                };
+                ranked.Add((item, tempoDeviation));
             }
 
-            return ranked.OrderByDescending(c => c.Recommendation.Score)
-                .ThenBy(c => c.BpmGap)
-                .ThenBy(c => c.Recommendation.Track.Title, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(c => c.Recommendation.Track.Id)
-                .Take(5).Select(c => c.Recommendation).ToList();
+            return ranked.OrderByDescending(c => c.Item.HasTransitionScore)
+                .ThenByDescending(c => c.Item.Score)
+                .ThenBy(c => c.TempoDeviation)
+                .ThenBy(c => c.Item.Track.Title, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.Item.Track.Id)
+                .Select(c => c.Item).ToList();
         }
 
-        public static int EnergyTarget(double progress)
+        private static TransitionScore EvaluateTransition(TrackRecord from, TrackRecord to, BpmRange range, bool allowSameArtist)
         {
-            var p = Math.Max(0, Math.Min(1, progress));
-            double target;
-            if (p < 0.35) target = 3 + p / 0.35 * 4;
-            else if (p < 0.72) target = 7 + (p - 0.35) / 0.37 * 2;
-            else target = 9 - (p - 0.72) / 0.28 * 3;
-            return (int)Math.Round(target);
+            var fromKey = HarmonicRules.NormalizeCamelot(from.Camelot);
+            var toKey = HarmonicRules.NormalizeCamelot(to.Camelot);
+            int? key = fromKey == null || toKey == null ? null : HarmonicRules.Score(fromKey, toKey);
+            double? change = double.IsFinite(from.Bpm) && from.Bpm > 0 && double.IsFinite(to.Bpm) && to.Bpm > 0
+                ? EffectiveBpmChange(from.Bpm, to.Bpm) : null;
+            double? deviation = change is double delta ? Math.Abs(delta - range.Midpoint) : null;
+            int? tempo = deviation is double value ? (int)Math.Max(0, 40 - Math.Round(value * 4)) : null;
+            int? genre = string.IsNullOrWhiteSpace(from.Genre) || string.IsNullOrWhiteSpace(to.Genre)
+                ? null : GenreScore(from.Genre, to.Genre);
+            var inRange = change is not double known || range.Includes(known);
+            return new TransitionScore(deviation, tempo, key, genre,
+                inRange && key != 0 && (allowSameArtist || !SameArtist(from.Artist, to.Artist)));
         }
 
-        public static double EffectiveBpmGap(double previousBpm, double candidateBpm)
+        private sealed record TransitionScore(double? TempoDeviation, int? Tempo, int? Key, int? Genre, bool Allowed);
+
+        private static int? AveragePoints(IEnumerable<int?> points)
         {
-            return new[] { candidateBpm, candidateBpm / 2.0, candidateBpm * 2.0 }
-                .Select(bpm => Math.Abs(previousBpm - bpm)).Min();
+            var average = points.Average();
+            return average.HasValue ? (int)Math.Round(average.Value) : null;
+        }
+
+        private static string Points(int? value, int maximum) => value.HasValue ? $"{value}/{maximum}" : "—";
+
+        private static double EffectiveBpmChange(double previousBpm, double candidateBpm)
+        {
+            var direct = candidateBpm - previousBpm;
+            var half = candidateBpm / 2.0 - previousBpm;
+            var twice = candidateBpm * 2.0 - previousBpm;
+            var closest = Math.Abs(half) < Math.Abs(direct) ? half : direct;
+            return Math.Abs(twice) < Math.Abs(closest) ? twice : closest;
         }
 
         private static bool SameArtist(string first, string second)
@@ -88,11 +110,5 @@ namespace CuckDJ
             if (String.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase)) return 8;
             return first.IndexOf(second, StringComparison.OrdinalIgnoreCase) >= 0 || second.IndexOf(first, StringComparison.OrdinalIgnoreCase) >= 0 ? 4 : 0;
         }
-    }
-
-    public sealed class CandidateScore
-    {
-        public Recommendation Recommendation { get; set; }
-        public double BpmGap { get; set; }
     }
 }

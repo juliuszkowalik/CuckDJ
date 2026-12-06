@@ -1,8 +1,15 @@
+using System.Collections;
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace CuckDJ;
 
@@ -10,27 +17,117 @@ public sealed partial class MainWindow
 {
     private IWavePlayer previewPlayer;
     private AudioFileReader previewReader;
+    private IDisposable previewEndpoint;
+    private int? previewTrackId;
+    private bool previewPaused;
+    private bool updatingPreviewPosition;
+    private DispatcherTimer previewTimer;
+    private ListBox previewSelection;
+    private bool refreshingPreviewItems;
+
+    private void RegisterPreviewSelection()
+    {
+        foreach (var list in new[] { LibraryList, SetList, RecommendationList })
+        {
+            list.SelectionChanged += PreviewSelectionChanged;
+            list.AddHandler(PointerPressedEvent, PreviewRowPressed, RoutingStrategies.Tunnel);
+        }
+        AddHandler(KeyDownEvent, PreviewKeyDown, RoutingStrategies.Tunnel);
+    }
+
+    private static TrackRecord TrackFrom(object item) => item switch
+    {
+        TrackRecord track => track,
+        SetEntry entry => entry.Track,
+        Recommendation recommendation => recommendation.Track,
+        _ => null
+    };
+
+    private void PreviewSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshingSet || refreshingPreviewItems || sender is not ListBox list || !list.IsVisible) return;
+        if (list.SelectedItem != null) SetPreviewSelection(list);
+        else RefreshPreviewNavigation();
+    }
+
+    private void PreviewRowPressed(object sender, PointerPressedEventArgs e)
+    {
+        if (sender is ListBox list && e.GetCurrentPoint(list).Properties.IsLeftButtonPressed &&
+            e.Source is Control source && source.FindAncestorOfType<ListBoxItem>(true) != null)
+            SetPreviewSelection(list);
+    }
+
+    private void SetPreviewSelection(ListBox list)
+    {
+        if (previewSelection != list)
+        {
+            previewSelection?.Classes.Remove("playback-selection");
+            previewSelection = list;
+            previewSelection?.Classes.Add("playback-selection");
+        }
+        RefreshPreviewNavigation();
+    }
+
+    private void SetPreviewItems(ListBox list, IEnumerable items)
+    {
+        var selectedId = TrackFrom(list.SelectedItem)?.Id;
+        refreshingPreviewItems = true;
+        try
+        {
+            list.ItemsSource = items;
+            if (selectedId != null)
+                list.SelectedItem = list.Items.FirstOrDefault(item => TrackFrom(item)?.Id == selectedId);
+        }
+        finally { refreshingPreviewItems = false; }
+        RefreshPreviewNavigation();
+    }
+
+    private void SelectPreviewRow(ListBox list, object item)
+    {
+        list.SelectedItem = item;
+        SetPreviewSelection(list);
+        list.ScrollIntoView(item);
+        if (list.ContainerFromItem(item) is Control container) container.Focus();
+        else list.Focus();
+    }
+
+    private void PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None ||
+            TrackFrom(previewSelection?.SelectedItem) is not { } track) return;
+        if (e.Source is Control source && (source.FindAncestorOfType<TextBox>(true) != null ||
+            source.FindAncestorOfType<Button>(true) != null || source.FindAncestorOfType<ComboBox>(true) != null ||
+            source.FindAncestorOfType<Slider>(true) != null)) return;
+        StartPreview(track);
+        e.Handled = true;
+    }
 
     private void PlayPreview(object sender, RoutedEventArgs e)
     {
-        var track = (sender as Control)?.DataContext switch
+        if (sender is not Control control || TrackFrom(control.DataContext) is not { } track) return;
+        var list = control.DataContext switch
         {
-            TrackRecord fromLibrary => fromLibrary,
-            SetEntry fromSetlist => fromSetlist.Track,
-            Recommendation fromSuggestions => fromSuggestions.Track,
-            _ => null
+            SetEntry => SetList,
+            Recommendation => RecommendationList,
+            _ => LibraryList
         };
-        if (track == null || track.ProjectId != project?.Id) return;
+        SelectPreviewRow(list, control.DataContext);
+        StartPreview(track);
+    }
+
+    private void StartPreview(TrackRecord track)
+    {
+        if (project == null || track is not { ProjectId: LocalDatabase.LibraryOwnerId }) return;
         if (!OperatingSystem.IsWindows() || !track.CanPreview)
         {
-            StatusText.Text = "The audio file is unavailable for preview.";
+            StopPreview();
+            StatusText.Text = track.PreviewHint;
             return;
         }
 
-        if (previewPlayer is { PlaybackState: not PlaybackState.Stopped }
-            && TrackRecord.FilePathComparer.Equals(previewReader.FileName, track.FilePath))
+        if (previewPlayer != null && IsPreviewTrack(track))
         {
-            TogglePreview(sender, e);
+            TogglePreview(this, new RoutedEventArgs());
             return;
         }
 
@@ -38,43 +135,164 @@ public sealed partial class MainWindow
         try
         {
             previewReader = new AudioFileReader(track.FilePath);
-            previewPlayer = new WasapiPlayerBuilder().Build();
-            previewPlayer.Init(previewReader);
+            previewTrackId = track.Id;
+            InitializePreviewPlayer();
             previewPlayer.PlaybackStopped += PreviewFinished;
             previewPlayer.Play();
             PreviewTrackText.Text = track.ArtistTitle;
             TogglePreviewButton.Content = "Pause";
-            PreviewControls.IsVisible = true;
+            UpdatePreviewPosition();
+            previewTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
+                (_, _) => UpdatePreviewPosition());
+            previewTimer.Start();
+            UpdatePreviewRows();
+            RefreshPreviewNavigation();
         }
         catch (Exception exception)
         {
             ReportPreviewError(exception);
         }
+    }
+
+    private bool IsPreviewTrack(TrackRecord track) => previewReader != null && previewTrackId == track.Id &&
+        TrackRecord.FilePathComparer.Equals(previewReader.FileName, track.FilePath);
+
+    private void UpdatePreviewRows()
+    {
+        var library = LibraryList.ItemsSource as IEnumerable<TrackRecord> ?? [];
+        var suggestions = RecommendationList.ItemsSource as IEnumerable<Recommendation> ?? [];
+        foreach (var track in library.Concat(entries.Select(entry => entry.Track))
+            .Concat(suggestions.Select(item => item.Track)).Where(track => track != null))
+            track.SetPreviewState(IsPreviewTrack(track), previewPaused);
+    }
+
+    private void UpdatePreviewPosition()
+    {
+        if (previewReader == null) return;
+        updatingPreviewPosition = true;
+        try
+        {
+            var duration = previewReader.TotalTime.TotalSeconds;
+            var elapsed = previewReader.CurrentTime.TotalSeconds;
+            PreviewSeek.Maximum = Math.Max(0.01, duration);
+            PreviewSeek.Value = Math.Clamp(elapsed, 0, PreviewSeek.Maximum);
+            PreviewTime.Text = $"{TimeLabel((long)elapsed)} / {TimeLabel((long)duration)}";
+        }
+        finally { updatingPreviewPosition = false; }
+    }
+
+    private void PreviewSeekChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (!updatingPreviewPosition) SeekPreview(e.NewValue);
+    }
+
+    private void PreviewPrevious(object sender, RoutedEventArgs e) => StepPreview(-1);
+
+    private void PreviewNext(object sender, RoutedEventArgs e) => StepPreview(1);
+
+    private void StepPreview(int offset)
+    {
+        if (previewSelection is not { SelectedIndex: >= 0 } list) return;
+        var next = list.SelectedIndex + offset;
+        if (next < 0 || next >= list.Items.Count) return;
+        var item = list.Items[next];
+        SelectPreviewRow(list, item);
+        if (TrackFrom(item) is { } track) StartPreview(track);
+        else StopPreview();
+    }
+
+    private void RefreshPreviewNavigation()
+    {
+        var selectedTrack = TrackFrom(previewSelection?.SelectedItem);
+        var hasPreview = previewReader != null;
+        var supportsPreview = OperatingSystem.IsWindows();
+        var index = previewSelection?.SelectedIndex ?? -1;
+        PreviousPreviewButton.IsEnabled = supportsPreview && index > 0;
+        NextPreviewButton.IsEnabled = supportsPreview && index >= 0 && index < previewSelection.Items.Count - 1;
+        TogglePreviewButton.IsEnabled = hasPreview || (supportsPreview && selectedTrack != null);
+        PreviewSeek.IsEnabled = hasPreview;
+        if (!hasPreview)
+        {
+            PreviewTrackText.Text = "Nothing playing";
+            PreviewTime.Text = "";
+            PreviewSeek.Value = 0;
+            TogglePreviewButton.Content = "Play";
+        }
+    }
+
+    private void SeekPreview(double seconds)
+    {
+        if (previewReader == null) return;
+        try
+        {
+            previewReader.CurrentTime = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, previewReader.TotalTime.TotalSeconds));
+            UpdatePreviewPosition();
+        }
+        catch (Exception exception)
+        {
+            ReportPreviewError(exception);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void InitializePreviewPlayer()
+    {
+        if (audioOutput.Driver == AudioDriver.Asio)
+        {
+            var asio = new AsioOut(audioOutput.DeviceId);
+            previewPlayer = asio;
+            ISampleProvider source = previewReader;
+            if (source.WaveFormat.Channels == 1 && asio.DriverOutputChannelCount >= 2)
+                source = new MonoToStereoSampleProvider(source);
+            if (!asio.IsSampleRateSupported(source.WaveFormat.SampleRate))
+            {
+                int[] fallbackRates = [48000, 44100, 96000, 88200];
+                var rate = fallbackRates.FirstOrDefault(asio.IsSampleRateSupported);
+                if (rate == 0) throw new NotSupportedException("No compatible ASIO sample rate was found.");
+                source = new WdlResamplingSampleProvider(source, rate);
+            }
+            asio.Init(source.ToWaveProvider());
+            return;
+        }
+
+        using var enumerator = new MMDeviceEnumerator();
+        var endpoint = audioOutput.DeviceId == null
+            ? enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console)
+            : enumerator.GetDevice(audioOutput.DeviceId);
+        previewEndpoint = endpoint;
+        if (endpoint.State != DeviceState.Active || endpoint.DataFlow != DataFlow.Render)
+            throw new InvalidOperationException("The selected audio output is unavailable.");
+        previewPlayer = new WasapiPlayerBuilder().WithDevice(endpoint).Build();
+        previewPlayer.Init(previewReader);
     }
 
     private void TogglePreview(object sender, RoutedEventArgs e)
     {
+        if (previewPlayer == null)
+        {
+            StartPreview(TrackFrom(previewSelection?.SelectedItem));
+            return;
+        }
         try
         {
-            switch (previewPlayer?.PlaybackState)
+            if (previewPaused)
             {
-                case PlaybackState.Playing:
-                    previewPlayer.Pause();
-                    TogglePreviewButton.Content = "Resume";
-                    break;
-                case PlaybackState.Paused:
-                    previewPlayer.Play();
-                    TogglePreviewButton.Content = "Pause";
-                    break;
+                previewPlayer.Play();
+                TogglePreviewButton.Content = "Pause";
             }
+            else
+            {
+                previewPlayer.Pause();
+                TogglePreviewButton.Content = "Resume";
+            }
+            previewPaused = !previewPaused;
+            UpdatePreviewRows();
         }
         catch (Exception exception)
         {
             ReportPreviewError(exception);
         }
     }
-
-    private void StopPreviewClicked(object sender, RoutedEventArgs e) => StopPreview();
 
     private void PreviewFinished(object sender, StoppedEventArgs e) =>
         Dispatcher.UIThread.Post(() =>
@@ -88,16 +306,22 @@ public sealed partial class MainWindow
     {
         Trace.WriteLine(exception);
         StopPreview();
-        StatusText.Text = "Could not play this preview. Check the audio file and your playback device.";
+        StatusText.Text = "Could not play this preview. Check the file or choose another output in Audio.";
     }
 
     private void StopPreview()
     {
         var player = previewPlayer;
         var reader = previewReader;
+        var endpoint = previewEndpoint;
         previewPlayer = null;
         previewReader = null;
-        PreviewControls.IsVisible = false;
+        previewTrackId = null;
+        previewEndpoint = null;
+        previewPaused = false;
+        previewTimer?.Stop();
+        UpdatePreviewRows();
+        RefreshPreviewNavigation();
         if (player != null) player.PlaybackStopped -= PreviewFinished;
         try
         {
@@ -109,6 +333,7 @@ public sealed partial class MainWindow
         }
         finally
         {
+            endpoint?.Dispose();
             reader?.Dispose();
         }
     }

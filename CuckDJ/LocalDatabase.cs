@@ -3,7 +3,7 @@ using SQLite;
 
 namespace CuckDJ
 {
-    public sealed class LocalDatabase : IDisposable
+    public sealed partial class LocalDatabase : IDisposable
     {
         private readonly SQLiteConnection connection;
 
@@ -33,13 +33,24 @@ namespace CuckDJ
             connection.CreateTable<TrackRecord>();
             connection.CreateTable<PlaylistTrackRow>();
             connection.CreateTable<SetEntry>();
+            connection.CreateTable<AudioOutputSettings>();
             connection.Execute("CREATE UNIQUE INDEX IF NOT EXISTS SetProjectTrack ON SetEntries(ProjectId, TrackId)");
             connection.Execute("CREATE INDEX IF NOT EXISTS SetProjectPosition ON SetEntries(ProjectId, Position)");
             connection.Execute("CREATE INDEX IF NOT EXISTS TracksProject ON Tracks(ProjectId)");
             connection.Execute("CREATE INDEX IF NOT EXISTS MembershipPlaylist ON PlaylistTracks(PlaylistId)");
+            connection.Execute("CREATE INDEX IF NOT EXISTS MembershipTrack ON PlaylistTracks(TrackId)");
+            connection.Execute(@"CREATE TABLE IF NOT EXISTS ProjectPlaylistSelections (
+                ProjectId INTEGER NOT NULL, PlaylistId INTEGER NOT NULL, Selected INTEGER NOT NULL,
+                PRIMARY KEY (ProjectId, PlaylistId))");
+            MigrateProjectLibraries();
         }
 
         public void Dispose() { connection.Dispose(); }
+
+        internal AudioOutputSettings GetAudioOutputSettings() =>
+            connection.Find<AudioOutputSettings>(1) ?? new AudioOutputSettings();
+
+        internal void SaveAudioOutputSettings(AudioOutputSettings settings) => connection.InsertOrReplace(settings);
 
         public List<ProjectRow> GetProjects()
         {
@@ -51,83 +62,87 @@ namespace CuckDJ
             return connection.Find<ProjectRow>(id);
         }
 
-        public ProjectRow CreateProject(string name, ProjectRow source)
+        internal void RenameProject(ProjectRow project, string name)
         {
-            var project = NewProject(name, source.SourceFile);
-            project.TargetMinutes = source.TargetMinutes;
-            project.BpmLimit = source.BpmLimit;
-            connection.RunInTransaction(() =>
-            {
-                connection.Insert(project);
-                connection.Execute(@"INSERT INTO Tracks (ProjectId, SourceKey, Title, Artist, Bpm, Tonality, Camelot, Genre, DurationSeconds, FilePath, Energy)
-                    SELECT ?, SourceKey, Title, Artist, Bpm, Tonality, Camelot, Genre, DurationSeconds, FilePath, Energy FROM Tracks WHERE ProjectId = ?", project.Id, source.Id);
-                connection.Execute(@"INSERT INTO Playlists (ProjectId, SourceKey, Name, Selected)
-                    SELECT ?, SourceKey, Name, Selected FROM Playlists WHERE ProjectId = ?", project.Id, source.Id);
-                connection.Execute(@"INSERT INTO PlaylistTracks (ProjectId, PlaylistId, TrackId)
-                    SELECT ?, newPlaylist.Id, newTrack.Id FROM PlaylistTracks m
-                    JOIN Playlists oldPlaylist ON oldPlaylist.Id = m.PlaylistId
-                    JOIN Tracks oldTrack ON oldTrack.Id = m.TrackId
-                    JOIN Playlists newPlaylist ON newPlaylist.ProjectId = ? AND newPlaylist.SourceKey = oldPlaylist.SourceKey
-                    JOIN Tracks newTrack ON newTrack.ProjectId = ? AND newTrack.SourceKey = oldTrack.SourceKey
-                    WHERE m.ProjectId = ?", project.Id, project.Id, project.Id, source.Id);
-            });
-            return project;
+            connection.Execute("UPDATE Projects SET Name = ? WHERE Id = ?", name, project.Id);
+            project.Name = name;
         }
 
-        public ProjectRow ImportProject(string name, string sourceFile, ImportedLibrary library)
+        internal void DeleteProject(int projectId)
         {
-            var project = NewProject(name, sourceFile);
+            connection.RunInTransaction(() =>
+            {
+                connection.Execute("DELETE FROM SetEntries WHERE ProjectId = ?", projectId);
+                connection.Execute("DELETE FROM ProjectPlaylistSelections WHERE ProjectId = ?", projectId);
+                connection.Delete<ProjectRow>(projectId);
+            });
+        }
+
+        public ProjectRow CreateProject(string name, ProjectRow source)
+        {
+            var project = new ProjectRow
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? "New Set" : name.Trim(),
+                BpmLimit = source?.BpmLimit ?? 8,
+                MinBpmChange = source?.MinBpmChange,
+                MaxBpmChange = source?.MaxBpmChange,
+                UseEntireLibrary = source?.UseEntireLibrary ?? true,
+                CreatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+            };
             connection.RunInTransaction(() =>
             {
                 connection.Insert(project);
-                var bySourceKey = new Dictionary<string, int>();
-                foreach (var track in library.Tracks)
-                {
-                    track.ProjectId = project.Id;
-                    connection.Insert(track);
-                    bySourceKey[track.SourceKey] = track.Id;
-                }
-                foreach (var playlist in library.Playlists)
-                {
-                    var row = new PlaylistRow
-                    {
-                        ProjectId = project.Id,
-                        SourceKey = playlist.SourceKey,
-                        Name = playlist.Name,
-                        Selected = true
-                    };
-                    connection.Insert(row);
-                    foreach (var sourceTrackKey in playlist.TrackKeys.Distinct())
-                    {
-                        int trackId;
-                        if (!bySourceKey.TryGetValue(sourceTrackKey, out trackId)) continue;
-                        connection.Insert(new PlaylistTrackRow { ProjectId = project.Id, PlaylistId = row.Id, TrackId = trackId });
-                    }
-                }
+                if (source != null)
+                    connection.Execute(@"INSERT INTO ProjectPlaylistSelections (ProjectId, PlaylistId, Selected)
+                        SELECT ?, PlaylistId, Selected FROM ProjectPlaylistSelections WHERE ProjectId = ?", project.Id, source.Id);
             });
             return project;
         }
 
         public List<PlaylistRow> GetPlaylists(int projectId)
         {
-            return connection.Table<PlaylistRow>().Where(p => p.ProjectId == projectId).OrderBy(p => p.Name).ToList();
+            return connection.Query<PlaylistRow>(@"SELECT p.Id, ? AS ProjectId, p.SourceKey, p.Name,
+                COALESCE(s.Selected, 1) AS Selected
+                FROM Playlists p LEFT JOIN ProjectPlaylistSelections s ON s.PlaylistId = p.Id AND s.ProjectId = ?
+                WHERE p.ProjectId = 0 ORDER BY p.Name", projectId, projectId);
         }
 
-        public void SavePlaylist(PlaylistRow playlist) { connection.Update(playlist); }
+        public void SavePlaylist(PlaylistRow playlist)
+        {
+            connection.Execute(@"INSERT OR REPLACE INTO ProjectPlaylistSelections (ProjectId, PlaylistId, Selected)
+                VALUES (?, ?, ?)", playlist.ProjectId, playlist.Id, playlist.Selected);
+        }
+
+        internal void SavePlaylistScope(ProjectRow project, bool selected)
+        {
+            connection.RunInTransaction(() =>
+            {
+                connection.Execute(@"INSERT OR REPLACE INTO ProjectPlaylistSelections (ProjectId, PlaylistId, Selected)
+                    SELECT ?, Id, ? FROM Playlists WHERE ProjectId = 0", project.Id, selected);
+                connection.Execute("UPDATE Projects SET UseEntireLibrary = ? WHERE Id = ?", selected, project.Id);
+            });
+            project.UseEntireLibrary = selected;
+        }
 
         public List<TrackRecord> GetTracks(int projectId, bool selectedPlaylistsOnly, string filter)
         {
             var needle = "%" + (filter ?? "").Trim() + "%";
-            const string textMatch = " AND (t.Title LIKE ? OR t.Artist LIKE ? OR t.Genre LIKE ?)";
-            string sql;
+            const string textMatch = " AND (t.Title LIKE ? OR t.Artist LIKE ? OR t.Genre LIKE ? OR t.Camelot = ? COLLATE NOCASE)";
+            var sql = "SELECT t.* FROM Tracks t WHERE t.ProjectId = 0 AND COALESCE(t.Retired, 0) = 0";
+            var args = new List<object>();
             if (selectedPlaylistsOnly)
-                sql = "SELECT DISTINCT t.* FROM Tracks t JOIN PlaylistTracks m ON m.TrackId = t.Id JOIN Playlists p ON p.Id = m.PlaylistId " +
-                    "WHERE t.ProjectId = ? AND p.Selected = 1" + (String.IsNullOrWhiteSpace(filter) ? "" : textMatch) + " ORDER BY t.Title COLLATE NOCASE";
-            else
-                sql = "SELECT t.* FROM Tracks t WHERE t.ProjectId = ?" + (String.IsNullOrWhiteSpace(filter) ? "" : textMatch) + " ORDER BY t.Title COLLATE NOCASE";
-            return String.IsNullOrWhiteSpace(filter)
-                ? connection.Query<TrackRecord>(sql, projectId)
-                : connection.Query<TrackRecord>(sql, projectId, needle, needle, needle);
+            {
+                sql += @" AND EXISTS (SELECT 1 FROM PlaylistTracks m
+                    LEFT JOIN ProjectPlaylistSelections s ON s.PlaylistId = m.PlaylistId AND s.ProjectId = ?
+                    WHERE m.TrackId = t.Id AND m.ProjectId = 0 AND COALESCE(s.Selected, 1) = 1)";
+                args.Add(projectId);
+            }
+            if (!string.IsNullOrWhiteSpace(filter))
+            {
+                sql += textMatch;
+                args.AddRange([needle, needle, needle, filter.Trim()]);
+            }
+            return connection.Query<TrackRecord>(sql + " ORDER BY t.Title COLLATE NOCASE", args.ToArray());
         }
 
         public TrackRecord GetTrack(int id) { return connection.Find<TrackRecord>(id); }
@@ -149,9 +164,10 @@ namespace CuckDJ
         {
             var existing = GetSetEntries(projectId);
             var track = GetTrack(trackId);
-            if (track == null || track.ProjectId != projectId || existing.Any(e => IsDuplicate(e.Track, track))) return false;
+            if (projectId <= 0 || GetProject(projectId) == null || track is not { ProjectId: 0, Retired: false } ||
+                existing.Any(e => IsDuplicate(e.Track, track))) return false;
             var insertAt = position < 0 || position > existing.Count ? existing.Count : position;
-            existing.Insert(insertAt, new SetEntry { ProjectId = projectId, TrackId = trackId, Energy = track.Energy });
+            existing.Insert(insertAt, new SetEntry { ProjectId = projectId, TrackId = trackId });
             WriteSetOrder(projectId, existing);
             return true;
         }
@@ -168,20 +184,30 @@ namespace CuckDJ
             var entries = GetSetEntries(projectId);
             var entry = entries.FirstOrDefault(e => e.Id == entryId);
             var track = GetTrack(trackId);
-            if (entry == null || track == null || track.ProjectId != projectId ||
+            if (entry == null || track is not { ProjectId: 0, Retired: false } ||
                 entries.Any(e => e.Id != entryId && IsDuplicate(e.Track, track))) return;
             entry.TrackId = trackId;
-            entry.Energy = track.Energy;
             WriteSetOrder(projectId, entries);
         }
 
         public void SaveSetOrder(int projectId, IList<SetEntry> entries) { WriteSetOrder(projectId, entries); }
-        public void SaveEntry(SetEntry entry)
+
+        internal void RestoreSet(int projectId, IEnumerable<int> trackIds)
+        {
+            var current = GetSetEntries(projectId).ToDictionary(entry => entry.TrackId);
+            var restored = trackIds.Select(id => current.GetValueOrDefault(id) ??
+                new SetEntry { ProjectId = projectId, TrackId = id }).ToList();
+            WriteSetOrder(projectId, restored);
+        }
+
+        internal void RelinkTracks(int projectId, IReadOnlyDictionary<int, string> paths)
         {
             connection.RunInTransaction(() =>
             {
-                connection.Execute("UPDATE SetEntries SET Energy = ? WHERE Id = ?", entry.Energy, entry.Id);
-                connection.Execute("UPDATE Tracks SET Energy = ? WHERE Id = ?", entry.Energy, entry.TrackId);
+                foreach (var (trackId, path) in paths)
+                    connection.Execute(@"UPDATE Tracks SET FilePath = ? WHERE Id = ? AND ProjectId = 0
+                        AND (COALESCE(Retired, 0) = 0 OR EXISTS (
+                            SELECT 1 FROM SetEntries WHERE ProjectId = ? AND TrackId = Tracks.Id))", path, trackId, projectId);
             });
         }
 
@@ -212,18 +238,6 @@ namespace CuckDJ
                 var all = connection.Table<SetEntry>().Where(e => e.ProjectId == projectId).ToList();
                 foreach (var removed in all.Where(e => !keep.Contains(e.Id))) connection.Delete(removed);
             });
-        }
-
-        private static ProjectRow NewProject(string name, string sourceFile)
-        {
-            return new ProjectRow
-            {
-                Name = String.IsNullOrWhiteSpace(name) ? "New Set" : name.Trim(),
-                SourceFile = sourceFile,
-                TargetMinutes = 60,
-                BpmLimit = 8,
-                CreatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
-            };
         }
     }
 }

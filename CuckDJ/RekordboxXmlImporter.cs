@@ -48,8 +48,7 @@ namespace CuckDJ
                     Camelot = HarmonicRules.ToCamelot(rawKey),
                     Genre = Attr(element, "Genre"),
                     DurationSeconds = IntNumber(Attr(element, "TotalTime")),
-                    FilePath = ParseLocation(Attr(element, "Location")),
-                    Energy = EstimateEnergy(bpm, Attr(element, "Genre"), Attr(element, "Name"))
+                    FilePath = ParseLocation(Attr(element, "Location"))
                 });
             }
             if (result.Tracks.Count == 0) throw new InvalidDataException("The COLLECTION section contains no tracks with a TrackID.");
@@ -138,16 +137,6 @@ namespace CuckDJ
             int parsed;
             return Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) ? Math.Max(0, parsed) : 0;
         }
-        private static int EstimateEnergy(double bpm, string genre, string title)
-        {
-            var score = bpm > 0 ? 1 + (bpm - 70) / 10.0 : 5;
-            var tags = ((genre ?? "") + " " + (title ?? "")).ToLowerInvariant();
-            if (ContainsAny(tags, "hard", "drum", "bass", "rave", "trance", "techno")) score += 1.4;
-            else if (ContainsAny(tags, "house", "disco", "electro")) score += 0.6;
-            if (ContainsAny(tags, "ambient", "chill", "downtempo", "lounge", "acoustic")) score -= 1.6;
-            return (int)Math.Max(1, Math.Min(10, Math.Round(score)));
-        }
-        private static bool ContainsAny(string text, params string[] values) { return values.Any(text.Contains); }
     }
 
     public static class HarmonicRules
@@ -167,8 +156,8 @@ namespace CuckDJ
         {
             if (String.IsNullOrWhiteSpace(raw)) return null;
             var value = raw.Trim().Replace('♯', '#').Replace('♭', 'b');
-            var direct = value.ToUpperInvariant().Replace(" ", "");
-            if (System.Text.RegularExpressions.Regex.IsMatch(direct, "^(1[0-2]|[1-9])[AB]$")) return direct;
+            var direct = NormalizeCamelot(value);
+            if (direct != null) return direct;
 
             var lower = value.ToLowerInvariant();
             var minor = lower.Contains("minor") || lower.Contains("min") || lower.EndsWith("m");
@@ -181,10 +170,17 @@ namespace CuckDJ
             return (minor ? MinorKeys : MajorKeys).TryGetValue(note, out camelot) ? camelot : null;
         }
 
+        public static string NormalizeCamelot(string raw)
+        {
+            var code = raw?.Trim().ToUpperInvariant().Replace(" ", "");
+            return code != null && System.Text.RegularExpressions.Regex.IsMatch(code, @"\A(?:1[0-2]|[1-9])[AB]\z")
+                ? code : null;
+        }
+
         public static bool IsCompatible(string left, string right)
         {
-            var a = ToCamelot(left);
-            var b = ToCamelot(right);
+            var a = NormalizeCamelot(left);
+            var b = NormalizeCamelot(right);
             if (a == null || b == null) return false;
             var na = Number(a);
             var nb = Number(b);
@@ -195,8 +191,8 @@ namespace CuckDJ
 
         public static int Score(string left, string right)
         {
-            var a = ToCamelot(left);
-            var b = ToCamelot(right);
+            var a = NormalizeCamelot(left);
+            var b = NormalizeCamelot(right);
             if (a == null || b == null || !IsCompatible(a, b)) return 0;
             if (a == b) return 24;
             if (a[a.Length - 1] == b[b.Length - 1]) return 19;

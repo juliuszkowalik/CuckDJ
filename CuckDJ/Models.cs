@@ -4,6 +4,29 @@ using SQLite;
 
 namespace CuckDJ
 {
+    internal enum AudioDriver { Wasapi, Asio }
+
+    internal readonly record struct BpmRange(double Minimum, double Maximum)
+    {
+        internal double Midpoint => (Minimum + Maximum) / 2;
+
+        internal BpmRange Widen()
+        {
+            var extra = Math.Max(8, 16 - (Maximum - Minimum) / 2);
+            return new BpmRange(Minimum - extra, Maximum + extra);
+        }
+
+        internal bool Includes(double change) => change >= Minimum - 1e-9 && change <= Maximum + 1e-9;
+    }
+
+    [Table("AudioOutputSettings")]
+    internal sealed class AudioOutputSettings
+    {
+        [PrimaryKey] public int Id { get; set; } = 1;
+        public AudioDriver Driver { get; set; }
+        public string DeviceId { get; set; }
+    }
+
     [Table("Projects")]
     public sealed class ProjectRow : INotifyPropertyChanged
     {
@@ -20,10 +43,14 @@ namespace CuckDJ
             }
         }
         public string SourceFile { get; set; }
-        public int TargetMinutes { get; set; }
+        // Keep this value mapped for older databases with a required TargetMinutes column.
+        public int TargetMinutes { get; set; } = 60;
         public double BpmLimit { get; set; }
+        public double? MinBpmChange { get; set; }
+        public double? MaxBpmChange { get; set; }
+        internal BpmRange TempoRange => new(MinBpmChange ?? -BpmLimit, MaxBpmChange ?? BpmLimit);
+        public bool UseEntireLibrary { get; set; }
         public string CreatedUtc { get; set; }
-        [Ignore] public string Summary { get { return (SourceFile == null ? "Local project" : "rekordbox XML") + " · target " + TargetMinutes + " min"; } }
         public event PropertyChangedEventHandler PropertyChanged;
     }
 
@@ -38,8 +65,10 @@ namespace CuckDJ
     }
 
     [Table("Tracks")]
-    public sealed class TrackRecord
+    public sealed class TrackRecord : INotifyPropertyChanged
     {
+        private bool isPreviewing;
+        private bool previewPaused;
         internal static StringComparer FilePathComparer { get; } =
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -54,10 +83,52 @@ namespace CuckDJ
         public string Genre { get; set; }
         public int DurationSeconds { get; set; }
         public string FilePath { get; set; }
-        public int Energy { get; set; }
-        [Ignore] public bool CanPreview => OperatingSystem.IsWindows() && !String.IsNullOrEmpty(FilePath)
-            && Path.IsPathFullyQualified(FilePath) && Path.GetPathRoot(FilePath)?.Length == 3 && File.Exists(FilePath);
-        [Ignore] public string DurationLabel { get { return TimeLabel(DurationSeconds); } }
+        public bool Retired { get; set; }
+
+        [Ignore] public bool IsPreviewing
+        {
+            get => isPreviewing;
+            set
+            {
+                if (isPreviewing == value) return;
+                isPreviewing = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPreviewing)));
+                NotifyPreviewAction();
+            }
+        }
+        [Ignore] public string PreviewButtonLabel => !IsPreviewing ? "▶" : previewPaused ? "Resume" : "Pause";
+
+        internal void SetPreviewState(bool active, bool paused)
+        {
+            paused = active && paused;
+            if (previewPaused != paused)
+            {
+                previewPaused = paused;
+                if (IsPreviewing == active) NotifyPreviewAction();
+            }
+            IsPreviewing = active;
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+        [Ignore] public bool HasLocalAudio => !string.IsNullOrWhiteSpace(FilePath) &&
+            Path.IsPathFullyQualified(FilePath) && File.Exists(FilePath);
+        [Ignore] public bool CanPreview => OperatingSystem.IsWindows() && HasLocalAudio;
+        [Ignore] public string PreviewHint => !OperatingSystem.IsWindows() ? "Preview is available on Windows"
+            : IsPreviewing ? (previewPaused ? "Resume preview" : "Pause preview")
+            : HasLocalAudio ? "Preview track" : "Audio file unavailable";
+
+        private void NotifyPreviewAction()
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewButtonLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewHint)));
+        }
+
+        internal void NotifyAudioAvailability()
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasLocalAudio)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewHint)));
+        }
+        [Ignore] public string DurationLabel { get { return DurationSeconds > 0 ? TimeLabel(DurationSeconds) : "—"; } }
         [Ignore] public string ArtistLabel { get { return String.IsNullOrWhiteSpace(Artist) ? "Unknown artist" : Artist; } }
         [Ignore] public string ArtistTitle { get { return String.IsNullOrWhiteSpace(Artist) ? Title : Artist + " — " + Title; } }
         [Ignore] public string LibraryLine
@@ -89,7 +160,6 @@ namespace CuckDJ
     [Table("SetEntries")]
     public sealed class SetEntry : INotifyPropertyChanged
     {
-        private int energy;
         private int position;
         [PrimaryKey, AutoIncrement] public int Id { get; set; }
         public int ProjectId { get; set; }
@@ -99,11 +169,7 @@ namespace CuckDJ
             get { return position; }
             set { if (position != value) { position = value; OnPropertyChanged(); } }
         }
-        public int Energy
-        {
-            get { return energy; }
-            set { if (energy != value) { energy = value; OnPropertyChanged(); } }
-        }
+
         [Ignore] public TrackRecord Track { get; set; }
         [Ignore] public string Title { get { return Track == null ? "Track" : Track.Title; } }
         [Ignore] public string Artist { get { return Track == null ? "" : Track.ArtistLabel; } }
@@ -120,8 +186,8 @@ namespace CuckDJ
     {
         public TrackRecord Track { get; set; }
         public int Score { get; set; }
-        public string ScoreLabel { get { return Score.ToString(); } }
-        public string Reason { get; set; }
+        public bool HasTransitionScore { get; set; }
+        public string ScoreLabel => HasTransitionScore ? $"{Score}/100" : "—";
         public string ScoreBreakdown { get; set; }
     }
 }

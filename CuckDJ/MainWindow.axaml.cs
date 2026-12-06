@@ -1,10 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Reflection;
-using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,7 +16,7 @@ public sealed partial class MainWindow : Window
 {
     private static readonly DataFormat<TrackRecord> LibraryDrag = DataFormat.CreateInProcessFormat<TrackRecord>("vibe-library-track");
     private static readonly DataFormat<SetEntry> SetDrag = DataFormat.CreateInProcessFormat<SetEntry>("vibe-set-entry");
-    private static readonly IBrush EnergyBrush = new SolidColorBrush(Color.Parse("#C3F385"));
+    private static readonly IBrush BpmBrush = new SolidColorBrush(Color.Parse("#C3F385"));
     private static readonly IBrush ChartGridBrush = new SolidColorBrush(Color.Parse("#343740"));
     private static readonly FilePickerFileType XmlFile = new("rekordbox XML") { Patterns = ["*.xml"] };
     private static readonly FilePickerFileType M3uFile = new("M3U8 playlist") { Patterns = ["*.m3u8"] };
@@ -28,6 +27,10 @@ public sealed partial class MainWindow : Window
     private ProjectRow project;
     private PointerPressedEventArgs dragPress;
     private Control dragHandle;
+    private readonly Dictionary<int, Stack<int[]>> undoHistory = [];
+    private bool refreshingSet;
+    private bool importingLibrary;
+    private bool exporting;
 
     public MainWindow() : this(new LocalDatabase())
     {
@@ -38,6 +41,8 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         VersionText.Text = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         this.database = database;
+        audioOutput = database.GetAudioOutputSettings();
+        AudioButton.IsEnabled = OperatingSystem.IsWindows();
         Closed += (_, _) =>
         {
             StopPreview();
@@ -46,44 +51,61 @@ public sealed partial class MainWindow : Window
         projects = new ObservableCollection<ProjectRow>(database.GetProjects());
         ProjectPicker.ItemsSource = projects;
         SetList.ItemsSource = entries;
+        RegisterPreviewSelection();
+        KeyDown += UndoKeyDown;
 
         if (projects.Count > 0) ProjectPicker.SelectedIndex = 0;
-        else
-        {
-            RefreshLibrary();
-            RefreshSet();
-        }
+        else RefreshSet();
     }
 
     private async void ImportXml(object sender, RoutedEventArgs e)
     {
+        if (importingLibrary || exporting) return;
+        importingLibrary = true;
+        ImportButton.IsEnabled = false;
+        RefreshSummary();
         try
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Open rekordbox XML",
+                Title = "Import XML",
                 FileTypeFilter = [XmlFile]
             });
             if (files.Count == 0) return;
 
+            LibraryProgress.IsVisible = true;
+            StatusText.Text = "Reading rekordbox XML…";
             using var file = files[0];
             await using var stream = await file.OpenReadAsync();
             var library = await Task.Run(() => RekordboxXmlImporter.Parse(stream));
             if (!IsVisible) return;
-            var imported = database.ImportProject(System.IO.Path.GetFileNameWithoutExtension(file.Name),
-                file.TryGetLocalPath() ?? file.Name, library);
-            ShowNewProject(imported);
-            StatusText.Text = $"Import complete · Tracks: {library.Tracks.Count} · Playlists: {library.Playlists.Count}";
+            var undoTrackIds = undoHistory.Values.SelectMany(history => history).SelectMany(snapshot => snapshot);
+            var retained = database.ImportLibrary(library, undoTrackIds);
+            StopPreview();
+            if (project != null) RefreshPlaylistList();
+            RefreshSet();
+            StatusText.Text = $"Library imported · {library.Tracks.Count} tracks · {library.Playlists.Count} playlists"
+                + (retained == 0 ? "" : $" · {retained} tracks kept in existing sets");
         }
         catch (Exception exception)
         {
-            if (IsVisible) await ShowMessage("Could not import XML", exception.Message);
+            if (IsVisible)
+            {
+                StatusText.Text = "Library import failed.";
+                await ShowMessage("Could not read rekordbox library", exception.Message);
+            }
+        }
+        finally
+        {
+            importingLibrary = false;
+            ImportButton.IsEnabled = true;
+            LibraryProgress.IsVisible = false;
+            if (IsVisible) RefreshSummary();
         }
     }
 
     private void NewProject(object sender, RoutedEventArgs e)
     {
-        if (project == null) return;
         CommitSettings();
         ShowNewProject(database.CreateProject($"New Set {DateTime.Now:dd.MM HH:mm}", project));
     }
@@ -97,26 +119,114 @@ public sealed partial class MainWindow : Window
     private void ProjectChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ProjectPicker.SelectedItem is not ProjectRow selected) return;
-        if (project?.Id != selected.Id) StopPreview();
+        if (project?.Id != selected.Id)
+        {
+            SetPreviewSelection(null);
+            StopPreview();
+            refreshingSet = true;
+            try
+            {
+                entries.Clear();
+                TransitionMode.SelectedIndex = 0;
+            }
+            finally { refreshingSet = false; }
+        }
         project = selected;
         ShowSettings();
         NoProject.IsVisible = false;
         ProjectPicker.IsVisible = true;
         ProjectSettings.IsVisible = true;
-        NewProjectButton.IsVisible = true;
+        DeleteProjectButton.IsVisible = true;
+        RenameProjectButton.IsVisible = true;
         PlaylistSection.IsVisible = true;
         SearchBox.IsVisible = true;
-        PlaylistList.ItemsSource = database.GetPlaylists(project.Id);
-        RefreshLibrary();
+        LibrarySort.IsVisible = true;
+        RefreshPlaylistList();
         RefreshSet();
         StatusText.Text = $"Opened “{project.Name}”.";
     }
 
+    private async void RenameProject(object sender, RoutedEventArgs e)
+    {
+        if (project == null || importingLibrary || exporting) return;
+        var target = project;
+        var nameBox = new TextBox { Text = target.Name, MinWidth = 280 };
+        AutomationProperties.SetName(nameBox, "Set name");
+        var save = new Button { Content = "Rename", IsDefault = true, IsEnabled = !string.IsNullOrWhiteSpace(target.Name) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var dialog = CreateDialog("Rename Set", nameBox, cancel, save);
+        dialog.Opened += (_, _) =>
+        {
+            nameBox.Focus();
+            nameBox.SelectAll();
+        };
+        nameBox.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(nameBox.Text);
+        cancel.Click += (_, _) => dialog.Close();
+        save.Click += (_, _) => dialog.Close(nameBox.Text?.Trim());
+        var name = await dialog.ShowDialog<string>(this);
+        if (!IsVisible || target.Id != project?.Id || string.IsNullOrWhiteSpace(name) || name == target.Name) return;
+
+        try
+        {
+            database.RenameProject(target, name);
+            StatusText.Text = $"Renamed set to “{name}”.";
+        }
+        catch (Exception exception)
+        {
+            await ShowMessage("Could not rename set", exception.Message);
+        }
+    }
+
+    private async void DeleteProject(object sender, RoutedEventArgs e)
+    {
+        if (project == null || importingLibrary || exporting) return;
+        var target = project;
+        var cancel = new Button { Content = "Cancel", IsDefault = true, IsCancel = true };
+        var delete = new Button { Content = "Delete Set" };
+        var message = new TextBlock
+        {
+            Text = $"Permanently delete “{target.Name}” and its settings from CuckDJ? The library and music files will be kept.",
+            TextWrapping = TextWrapping.Wrap, MaxWidth = 480
+        };
+        var dialog = CreateDialog("Delete Set", message, cancel, delete);
+        cancel.Click += (_, _) => dialog.Close(false);
+        delete.Click += (_, _) => dialog.Close(true);
+        if (!await dialog.ShowDialog<bool>(this) || !IsVisible || target.Id != project?.Id) return;
+
+        try { DeleteSavedProject(target); }
+        catch (Exception exception) { await ShowMessage("Could not delete set", exception.Message); }
+    }
+
+    private void DeleteSavedProject(ProjectRow target)
+    {
+        var index = projects.IndexOf(projects.First(row => row.Id == target.Id));
+        database.DeleteProject(target.Id);
+        undoHistory.Remove(target.Id);
+        ProjectPicker.SelectedItem = null;
+        projects.RemoveAt(index);
+        if (projects.Count > 0)
+            ProjectPicker.SelectedIndex = Math.Min(index, projects.Count - 1);
+        else
+        {
+            project = null;
+            SetPreviewSelection(null);
+            StopPreview();
+            NoProject.IsVisible = true;
+            ProjectPicker.IsVisible = ProjectSettings.IsVisible = DeleteProjectButton.IsVisible = RenameProjectButton.IsVisible = false;
+            PlaylistSection.IsVisible = false;
+            SearchBox.IsVisible = LibrarySort.IsVisible = false;
+            PlaylistList.ItemsSource = null;
+            RefreshSet();
+        }
+        StatusText.Text = $"Deleted “{target.Name}”.";
+    }
+
     private void ShowSettings()
     {
-        ProjectName.Text = project.Name;
-        TargetMinutes.Text = project.TargetMinutes.ToString(CultureInfo.InvariantCulture);
-        BpmLimit.Text = project.BpmLimit.ToString("0.#", CultureInfo.InvariantCulture);
+        var range = project.TempoRange;
+        MinBpmChange.Text = SignedBpm(range.Minimum);
+        MaxBpmChange.Text = SignedBpm(range.Maximum);
+        BpmRangeError.IsVisible = false;
     }
 
     private void SaveSettings(object sender, RoutedEventArgs e) => CommitSettings();
@@ -131,30 +241,35 @@ public sealed partial class MainWindow : Window
     private void CommitSettings()
     {
         if (project == null) return;
-        var name = ProjectName.Text?.Trim();
-        if (string.IsNullOrEmpty(name)) name = project.Name;
-        if (!int.TryParse((string)TargetMinutes.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
-            || minutes is < 1 or > 1440)
-            minutes = project.TargetMinutes;
+        var minValid = TryReadBpmChange(MinBpmChange.Text, out var minimum);
+        var maxValid = TryReadBpmChange(MaxBpmChange.Text, out var maximum);
+        var error = !minValid || !maxValid ? "Use values from −300 to +300." :
+            minimum > maximum ? "Min must be ≤ Max." : null;
+        BpmRangeError.Text = error;
+        BpmRangeError.IsVisible = error != null;
 
-        var bpm = project.BpmLimit;
-        var shownLimit = bpm.ToString("0.#", CultureInfo.InvariantCulture);
-        var inputLimit = BpmLimit.Text?.Replace(',', '.');
-        if (inputLimit != shownLimit && double.TryParse((string)inputLimit, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-            && double.IsFinite(parsed) && parsed is >= 0 and <= 300)
-            bpm = Math.Round(parsed, 1);
+        if (error != null) return;
+        var current = project.TempoRange;
+        if (MinBpmChange.Text == SignedBpm(current.Minimum) && MaxBpmChange.Text == SignedBpm(current.Maximum)) return;
+        MinBpmChange.Text = SignedBpm(minimum);
+        MaxBpmChange.Text = SignedBpm(maximum);
+        if (new BpmRange(minimum, maximum) == current) return;
 
-        var changed = name != project.Name || minutes != project.TargetMinutes || bpm != project.BpmLimit;
-        project.Name = name;
-        project.TargetMinutes = minutes;
-        project.BpmLimit = bpm;
-        ShowSettings();
-        if (!changed) return;
-
+        project.MinBpmChange = minimum;
+        project.MaxBpmChange = maximum;
         database.SaveProject(project);
-        RefreshSummary();
         RefreshRecommendations();
     }
+
+    private static bool TryReadBpmChange(string text, out double value)
+    {
+        var valid = double.TryParse(text?.Replace(',', '.').Replace('−', '-'), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out value) && value is >= -300 and <= 300;
+        if (valid) value = Math.Round(value, 1);
+        return valid;
+    }
+
+    private static string SignedBpm(double value) => value.ToString("+0.##;−0.##;0", CultureInfo.InvariantCulture);
 
     private void PlaylistChanged(object sender, RoutedEventArgs e)
     {
@@ -162,6 +277,9 @@ public sealed partial class MainWindow : Window
             return;
         playlist.Selected = checkbox.IsChecked == true;
         database.SavePlaylist(playlist);
+        project.UseEntireLibrary = PlaylistList.ItemsSource is IEnumerable<PlaylistRow> playlists &&
+            playlists.All(row => row.Selected);
+        database.SaveProject(project);
         RefreshLibrary();
         RefreshRecommendations();
     }
@@ -171,37 +289,131 @@ public sealed partial class MainWindow : Window
         if (project != null) RefreshLibrary();
     }
 
+    private void LibrarySortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (project != null) RefreshLibrary();
+    }
+
+    private void SelectAllPlaylists(object sender, RoutedEventArgs e) => SetPlaylistSelection(true);
+
+    private void DeselectAllPlaylists(object sender, RoutedEventArgs e) => SetPlaylistSelection(false);
+
+    private void SetPlaylistSelection(bool selected)
+    {
+        if (project == null) return;
+        database.SavePlaylistScope(project, selected);
+        RefreshPlaylistList();
+        RefreshLibrary();
+        RefreshRecommendations();
+    }
+
+    private void RefreshPlaylistList()
+    {
+        var playlists = database.GetPlaylists(project.Id);
+        if (playlists.Count > 0) project.UseEntireLibrary = playlists.All(playlist => playlist.Selected);
+        PlaylistList.ItemsSource = playlists;
+    }
+
     private void RefreshLibrary()
     {
-        var tracks = project == null ? [] : database.GetTracks(project.Id, true, SearchBox.Text);
-        LibraryList.ItemsSource = tracks;
-        LibraryCount.Text = project == null ? "" : tracks.Count.ToString(CultureInfo.CurrentCulture);
+        if (!LibraryPanel.IsVisible) return;
+        var tracks = project == null ? [] : database.GetTracks(project.Id, !project.UseEntireLibrary, SearchBox.Text);
+        tracks = LibrarySort.SelectedIndex switch
+        {
+            1 => tracks.OrderBy(track => track.Bpm > 0 ? track.Bpm : double.MaxValue).ToList(),
+            2 => tracks.OrderBy(track => HarmonicRules.NormalizeCamelot(track.Camelot) is { } code
+                ? int.Parse(code[..^1], CultureInfo.InvariantCulture) * 2 + (code[^1] - 'A') : int.MaxValue).ToList(),
+            3 => tracks.OrderBy(track => track.DurationSeconds > 0 ? track.DurationSeconds : int.MaxValue).ToList(),
+            _ => tracks
+        };
+        foreach (var track in tracks)
+            track.SetPreviewState(IsPreviewTrack(track), previewPaused);
+        SetPreviewItems(LibraryList, tracks);
+        LibraryCount.Text = project == null ? "" : $"{tracks.Count} · {(project.UseEntireLibrary ? "Entire library" : "Selected playlists")}";
         EmptyLibrary.IsVisible = tracks.Count == 0;
-        EmptyLibrary.Text = project == null ? "Open a rekordbox XML export to add your library."
-            : string.IsNullOrWhiteSpace(SearchBox.Text) ? "Select a playlist that contains tracks."
+        var hasLibrary = database.HasLibrary;
+        NoProject.Text = hasLibrary ? "The library is ready." : "No library imported.";
+        EmptyLibrary.Text = !hasLibrary ? "Import a rekordbox XML export to add your library."
+            : project == null ? "Create a set to choose your first track."
+            : string.IsNullOrWhiteSpace(SearchBox.Text) ? "Select a playlist or click Select all."
             : "No tracks match your search.";
     }
 
     private void RefreshSet()
     {
-        entries.Clear();
-        if (project != null)
-            foreach (var entry in database.GetSetEntries(project.Id)) entries.Add(entry);
+        var selected = SetList.SelectedItem as SetEntry;
+        var selectedIndex = SetList.SelectedIndex;
+        var updated = project == null ? [] : database.GetSetEntries(project.Id);
+        var newIds = updated.Select(entry => entry.Id).ToHashSet();
+        refreshingSet = true;
+        try
+        {
+            for (var index = entries.Count - 1; index >= 0; index--)
+                if (!newIds.Contains(entries[index].Id)) entries.RemoveAt(index);
 
+            for (var index = 0; index < updated.Count; index++)
+            {
+                var entry = updated[index];
+                entry.Track?.SetPreviewState(IsPreviewTrack(entry.Track), previewPaused);
+                var existing = index;
+                while (existing < entries.Count && entries[existing].Id != entry.Id) existing++;
+                if (existing == entries.Count) entries.Insert(index, entry);
+                else
+                {
+                    if (existing != index) entries.Move(existing, index);
+                    if (entries[index].TrackId != entry.TrackId || !SameTrackDetails(entries[index].Track, entry.Track))
+                        entries[index] = entry;
+                    else
+                    {
+                        entries[index].Position = entry.Position;
+                        entries[index].Track?.NotifyAudioAvailability();
+                    }
+                }
+            }
+            if (selected != null)
+            {
+                SetList.SelectedItem = entries.FirstOrDefault(entry => entry.Id == selected.Id)
+                    ?? entries.FirstOrDefault(entry => entry.TrackId == selected.TrackId)
+                    ?? entries.ElementAtOrDefault(Math.Min(selectedIndex, entries.Count - 1));
+            }
+            if (entries.Count == 0) TransitionMode.SelectedIndex = 0;
+        }
+        finally { refreshingSet = false; }
+
+        LibraryPanel.IsVisible = entries.Count == 0;
+        RefreshLibrary();
         RefreshSummary();
-        DrawEnergyChart();
+        DrawBpmChart();
         RefreshRecommendations();
+        if (LibraryPanel.IsVisible && previewSelection != LibraryList)
+            SetPreviewSelection(LibraryList);
+        else if (!LibraryPanel.IsVisible && previewSelection == LibraryList)
+        {
+            SelectPreviewRow(SetList, SetList.SelectedItem ?? entries[0]);
+        }
+        RefreshPreviewNavigation();
     }
+
+    private static bool SameTrackDetails(TrackRecord left, TrackRecord right) =>
+        left == null || right == null ? left == right :
+        left.Title == right.Title && left.Artist == right.Artist && left.Genre == right.Genre &&
+        left.Bpm.Equals(right.Bpm) && left.Camelot == right.Camelot && left.DurationSeconds == right.DurationSeconds &&
+        TrackRecord.FilePathComparer.Equals(left.FilePath, right.FilePath);
 
     private void RefreshSummary()
     {
-        var seconds = entries.Sum(entry => (long)(entry.Track?.DurationSeconds ?? 0));
-        SetSummary.Text = project == null ? "" : $"{entries.Count} · {TimeLabel(seconds)} / {TimeLabel(project.TargetMinutes * 60L)}";
+        var seconds = entries.Sum(entry => (long)Math.Max(0, entry.Track?.DurationSeconds ?? 0));
+        var unknown = entries.Count(entry => entry.Track == null || entry.Track.DurationSeconds <= 0);
+        var tracks = entries.Count == 1 ? "track" : "tracks";
+        SetSummary.Text = project == null ? "" :
+            $"{entries.Count} {tracks} · {TimeLabel(seconds)} total track time" +
+            (unknown == 0 ? "" : $" · {unknown} unknown duration");
         EmptySet.IsVisible = entries.Count == 0;
         EmptySet.Text = project == null ? "No tracks in the setlist." : "Add your first track from the library.";
-        EnergySection.IsVisible = entries.Count > 0;
-        ExportButton.IsEnabled = entries.Count > 0;
+        ExportButton.IsEnabled = entries.Count > 0 && !exporting && !importingLibrary;
         ClearSetButton.IsEnabled = entries.Count > 0;
+        DeleteProjectButton.IsEnabled = RenameProjectButton.IsEnabled = project != null && !exporting && !importingLibrary;
+        UndoButton.IsEnabled = project != null && undoHistory.GetValueOrDefault(project.Id)?.Count > 0;
     }
 
     private static string TimeLabel(long seconds) =>
@@ -209,25 +421,60 @@ public sealed partial class MainWindow : Window
 
     private void RefreshRecommendations()
     {
-        RecommendationPanel.IsVisible = entries.Count > 0;
-        if (project == null || entries.Count == 0)
+        if (RecommendationList == null) return;
+        RecommendationPanel.IsVisible = project != null && entries.Count > 0;
+        if (!RecommendationPanel.IsVisible)
         {
-            RecommendationList.ItemsSource = null;
+            SetPreviewItems(RecommendationList, null);
+            return;
+        }
+        if (TransitionMode.SelectedIndex > 0 && SetList.SelectedIndex < 0)
+        {
+            SetPreviewItems(RecommendationList, null);
+            RecommendationHint.Text = "Select a track in the setlist.";
             return;
         }
 
-        var candidates = database.GetTracks(project.Id, true, "");
-        var recommendations = RecommendationEngine.Recommend(candidates, entries, project.BpmLimit, project.TargetMinutes);
-        RecommendationList.ItemsSource = recommendations;
-        var last = entries[^1].Track;
-        var elapsed = entries.Sum(entry => (double)(entry.Track?.DurationSeconds ?? 0));
-        var energy = RecommendationEngine.EnergyTarget(elapsed / Math.Max(60, project.TargetMinutes * 60.0));
-        RecommendationHint.Text = last == null || last.Bpm <= 0 || string.IsNullOrWhiteSpace(last.Camelot)
-            ? "The last track has no BPM or recognized key."
-            : recommendations.Count == 0
-                ? "No matching tracks. Check the selected playlists and the BPM limit."
-                : $"Target energy for the next track · {energy}/10";
+        var (position, replace) = RecommendationPlacement();
+        var candidates = database.GetTracks(project.Id, !project.UseEntireLibrary, SuggestionSearch.Text);
+        var range = project.TempoRange;
+        if (WiderBpm.IsChecked == true) range = range.Widen();
+        var showAll = ShowAllCandidates.IsChecked == true || (replace && entries.Count == 1);
+        var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace, range,
+            RepeatArtist.IsChecked == true, showAll);
+        foreach (var recommendation in recommendations)
+            recommendation.Track.SetPreviewState(IsPreviewTrack(recommendation.Track), previewPaused);
+        SetPreviewItems(RecommendationList, recommendations);
+        var target = replace ? $"Replace #{position + 1}" : $"Insert at #{position + 1}";
+        var matches = recommendations.Count == 0 ? "No matches" : $"{recommendations.Count} candidates";
+        var tempoHint = showAll ? "" : $"{SignedBpm(range.Minimum)} to {SignedBpm(range.Maximum)} BPM · ";
+        RecommendationHint.Text = $"{target} · {matches}\n{tempoHint}Target {SignedBpm(range.Midpoint)} BPM"
+            + (recommendations.Count == 0 && !showAll ? "\nTry wider BPM or all candidates." : "");
     }
+
+    private (int Position, bool Replace) RecommendationPlacement()
+    {
+        var selected = SetList.SelectedIndex;
+        if (selected < 0) return (entries.Count, false);
+        return TransitionMode.SelectedIndex switch
+        {
+            1 => (selected, false),
+            2 => (selected + 1, false),
+            3 => (selected, true),
+            _ => (entries.Count, false)
+        };
+    }
+
+    private void TransitionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (refreshingSet || project == null) return;
+        if (sender == SetList && TransitionMode.SelectedIndex == 0) return;
+        RefreshRecommendations();
+    }
+
+    private void SuggestionSearchChanged(object sender, TextChangedEventArgs e) => RefreshRecommendations();
+
+    private void SuggestionOptionsChanged(object sender, RoutedEventArgs e) => RefreshRecommendations();
 
     private void AddTrack(object sender, RoutedEventArgs e)
     {
@@ -236,17 +483,39 @@ public sealed partial class MainWindow : Window
 
     private void AddRecommendedTrack(object sender, RoutedEventArgs e)
     {
-        if (sender is Control { DataContext: Recommendation recommendation }) InsertTrack(recommendation.Track, entries.Count);
+        if (sender is Control { DataContext: Recommendation recommendation }) ApplyRecommendation(recommendation);
+    }
+
+    private void ApplyRecommendation(Recommendation recommendation)
+    {
+        var index = RecommendationList.Items.IndexOf(recommendation);
+        if (project == null || recommendation.Track.ProjectId != LocalDatabase.LibraryOwnerId || index < 0) return;
+        var (position, replace) = RecommendationPlacement();
+        if (replace)
+        {
+            var before = CaptureSet();
+            database.ReplaceInSet(project.Id, entries[position].Id, recommendation.Track.Id);
+            RecordSetEdit(before);
+            RefreshSet();
+            StatusText.Text = $"Replaced track #{position + 1} with “{recommendation.Track.Title}”.";
+        }
+        else if (!InsertTrack(recommendation.Track, position)) return;
+
+        var remaining = RecommendationList.Items;
+        if (remaining.Count > 0) SelectPreviewRow(RecommendationList, remaining[Math.Min(index, remaining.Count - 1)]);
+        else SelectPreviewRow(SetList, entries[position]);
     }
 
     private bool InsertTrack(TrackRecord track, int index)
     {
-        if (track.ProjectId != project?.Id) return false;
+        if (project == null || track.ProjectId != LocalDatabase.LibraryOwnerId) return false;
+        var before = CaptureSet();
         if (!database.AddToSet(project.Id, track.Id, index))
         {
             StatusText.Text = "This track is already in the setlist.";
             return false;
         }
+        RecordSetEdit(before);
         RefreshSet();
         StatusText.Text = $"Added “{track.Title}”.";
         return true;
@@ -255,7 +524,9 @@ public sealed partial class MainWindow : Window
     private void RemoveTrack(object sender, RoutedEventArgs e)
     {
         if (sender is not Control { DataContext: SetEntry entry } || !entries.Contains(entry)) return;
+        var before = CaptureSet();
         database.RemoveFromSet(project.Id, entry.Id);
+        RecordSetEdit(before);
         RefreshSet();
     }
 
@@ -277,7 +548,9 @@ public sealed partial class MainWindow : Window
         clear.Click += (_, _) => dialog.Close(true);
         if (!await dialog.ShowDialog<bool>(this) || project?.Id != currentProject.Id) return;
 
+        var before = CaptureSet();
         database.SaveSetOrder(currentProject.Id, []);
+        RecordSetEdit(before);
         RefreshSet();
         StatusText.Text = "Setlist cleared.";
     }
@@ -295,81 +568,109 @@ public sealed partial class MainWindow : Window
     private void ReorderTrack(int from, int to)
     {
         if (from == to || to < 0 || to >= entries.Count) return;
+        var before = CaptureSet();
         var ordered = entries.ToList();
         ordered.RemoveAt(from);
         ordered.Insert(to, entries[from]);
         database.SaveSetOrder(project.Id, ordered);
+        RecordSetEdit(before);
         entries.Move(from, to);
-        DrawEnergyChart();
+        RefreshSummary();
+        DrawBpmChart();
         RefreshRecommendations();
     }
 
-    private async void ReplaceTrack(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { DataContext: SetEntry entry } || !entries.Contains(entry)) return;
-        var choices = database.GetTracks(project.Id, true, "")
-            .Where(track => !entries.Any(existing => LocalDatabase.IsDuplicate(existing.Track, track))).ToList();
-        if (choices.Count == 0)
-        {
-            StatusText.Text = "No replacement tracks are available.";
-            return;
-        }
+    private int[] CaptureSet() => entries.Select(entry => entry.TrackId).ToArray();
 
-        var picker = new ComboBox
-        {
-            ItemsSource = choices.Select(track => track.ArtistTitle).ToList(),
-            SelectedIndex = 0,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
-        };
-        var replace = new Button { Content = "Replace", IsDefault = true };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
-        var dialog = CreateDialog("Replace Track", picker, replace, cancel);
-        replace.Click += (_, _) => dialog.Close(true);
-        cancel.Click += (_, _) => dialog.Close(false);
-        if (await dialog.ShowDialog<bool>(this) && picker.SelectedIndex >= 0 && entries.Contains(entry))
-        {
-            database.ReplaceInSet(project.Id, entry.Id, choices[picker.SelectedIndex].Id);
-            RefreshSet();
-        }
+    private void RecordSetEdit(int[] snapshot)
+    {
+        if (!undoHistory.TryGetValue(project.Id, out var history))
+            undoHistory[project.Id] = history = new Stack<int[]>();
+        history.Push(snapshot);
     }
 
-    private void EnergyChanged(object sender, RangeBaseValueChangedEventArgs e)
+    private void UndoSetEdit(object sender, RoutedEventArgs e)
     {
-        if (sender is not Slider { DataContext: SetEntry entry } slider || !entries.Contains(entry)
-            || !slider.IsLoaded) return;
-        var energy = (int)Math.Round(e.NewValue);
-        if (entry.Energy == energy) return;
-        entry.Energy = energy;
-        database.SaveEntry(entry);
-        DrawEnergyChart();
-        RefreshRecommendations();
+        if (project == null || !undoHistory.TryGetValue(project.Id, out var history) || history.Count == 0) return;
+        database.RestoreSet(project.Id, history.Peek());
+        history.Pop();
+        RefreshSet();
+        StatusText.Text = "Undid the last set edit.";
     }
 
-    private void ChartResized(object sender, SizeChangedEventArgs e) => DrawEnergyChart();
-
-    private void DrawEnergyChart()
+    private void UndoKeyDown(object sender, KeyEventArgs e)
     {
-        if (EnergyChart == null) return;
-        var width = EnergyChart.Bounds.Width;
-        var height = EnergyChart.Bounds.Height;
-        if (width <= 10 || height <= 8) return;
-        EnergyChart.Children.Clear();
-        double Y(int energy) => height - 4 - (Math.Clamp(energy, 1, 10) - 1) / 9.0 * (height - 8);
+        if (e.Key != Key.Z || e.KeyModifiers != KeyModifiers.Control ||
+            e.Source is TextBox || !UndoButton.IsEnabled) return;
+        UndoSetEdit(sender, e);
+        e.Handled = true;
+    }
 
-        for (var level = 1; level <= 10; level += 3)
-            EnergyChart.Children.Add(new Line { StartPoint = new Point(0, Y(level)), EndPoint = new Point(width, Y(level)), Stroke = ChartGridBrush, StrokeThickness = 1 });
-        if (entries.Count == 0) return;
-        var line = new Polyline { Stroke = EnergyBrush, StrokeThickness = 2 };
-        EnergyChart.Children.Add(line);
-        for (var index = 0; index < entries.Count; index++)
+    private void LibraryKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Source is Button || e.Key != Key.Enter || LibraryList.SelectedItem is not TrackRecord track) return;
+        InsertTrack(track, entries.Count);
+        e.Handled = true;
+    }
+
+    private void SetKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Source is Button || SetList.SelectedItem is not SetEntry) return;
+        if (e.Key == Key.Up && e.KeyModifiers == KeyModifiers.Alt) ReorderTrack(SetList.SelectedIndex, SetList.SelectedIndex - 1);
+        else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt) ReorderTrack(SetList.SelectedIndex, SetList.SelectedIndex + 1);
+        else return;
+        e.Handled = true;
+    }
+
+    private void SuggestionKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Source is Button || e.Key != Key.Enter || RecommendationList.SelectedItem is not Recommendation item) return;
+        ApplyRecommendation(item);
+        e.Handled = true;
+    }
+
+    private void ChartResized(object sender, SizeChangedEventArgs e) => DrawBpmChart();
+
+    private void DrawBpmChart()
+    {
+        if (BpmChart == null) return;
+        var tempos = entries.Select(entry => entry.Track?.Bpm ?? 0).ToArray();
+        var known = tempos.Where(bpm => double.IsFinite(bpm) && bpm > 0).ToArray();
+        BpmChart.Children.Clear();
+        BpmSection.IsVisible = known.Length > 0;
+        if (known.Length == 0) return;
+
+        var min = known.Min();
+        var max = known.Max();
+        BpmRange.Text = min == max ? $"{min:0.##} BPM" : $"{min:0.##}–{max:0.##} BPM";
+        const double inset = 5;
+        var width = BpmChart.Bounds.Width;
+        var height = BpmChart.Bounds.Height;
+        if (width <= inset * 2 || height <= inset * 2) return;
+
+        foreach (var y in new[] { inset, height / 2, height - inset })
+            BpmChart.Children.Add(new Line { StartPoint = new Point(0, y), EndPoint = new Point(width, y), Stroke = ChartGridBrush, StrokeThickness = 1 });
+
+        Point? previous = null;
+        for (var index = 0; index < tempos.Length; index++)
         {
-            var x = entries.Count == 1 ? width / 2 : 5 + index * (width - 10) / (entries.Count - 1);
-            var y = Y(entries[index].Energy);
-            line.Points.Add(new Point(x, y));
-            var dot = new Ellipse { Width = 6, Height = 6, Fill = EnergyBrush };
+            var bpm = tempos[index];
+            if (!double.IsFinite(bpm) || bpm <= 0)
+            {
+                previous = null;
+                continue;
+            }
+
+            var x = tempos.Length == 1 ? width / 2 : inset + index * (width - 2 * inset) / (tempos.Length - 1);
+            var y = min == max ? height / 2 : height - inset - (bpm - min) / (max - min) * (height - 2 * inset);
+            var point = new Point(x, y);
+            if (previous is Point start)
+                BpmChart.Children.Add(new Line { StartPoint = start, EndPoint = point, Stroke = BpmBrush, StrokeThickness = 2 });
+            var dot = new Ellipse { Width = 6, Height = 6, Fill = BpmBrush };
             Canvas.SetLeft(dot, x - 3);
             Canvas.SetTop(dot, y - 3);
-            EnergyChart.Children.Add(dot);
+            BpmChart.Children.Add(dot);
+            previous = point;
         }
     }
 
@@ -459,46 +760,6 @@ public sealed partial class MainWindow : Window
             bottom = top.Y + container.Bounds.Height;
         }
         return (index, bottom);
-    }
-
-    private async void ExportM3u(object sender, RoutedEventArgs e)
-    {
-        if (project == null || entries.Count == 0) return;
-        CommitSettings();
-        var snapshot = entries.ToList();
-        var fileName = string.Join("_", project.Name.Split(System.IO.Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
-        try
-        {
-            var selection = await StorageProvider.SaveFilePickerWithResultAsync(new FilePickerSaveOptions
-            {
-                Title = "Export M3U8",
-                DefaultExtension = "m3u8",
-                SuggestedFileName = fileName.Length == 0 ? "Setlist" : fileName,
-                FileTypeChoices = [M3uFile],
-                ShowOverwritePrompt = true
-            });
-            using var file = selection.File;
-            if (file == null) return;
-
-            var export = await Task.Run(() => M3u8Exporter.Build(snapshot, File.Exists));
-            await using (var stream = await file.OpenWriteAsync())
-            {
-                if (stream.CanSeek) stream.SetLength(0);
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(export.Content));
-            }
-            if (!IsVisible) return;
-            StatusText.Text = $"Exported “{file.Name}” · Tracks: {snapshot.Count}";
-            if (export.MissingPaths.Count > 0)
-            {
-                var preview = string.Join("\n", export.MissingPaths.Take(12));
-                if (export.MissingPaths.Count > 12) preview += $"\n… and {export.MissingPaths.Count - 12} more.";
-                await ShowMessage("Unavailable Track Paths", preview);
-            }
-        }
-        catch (Exception exception)
-        {
-            if (IsVisible) await ShowMessage("Could not export M3U8", exception.Message);
-        }
     }
 
     private Task ShowMessage(string title, string message)
