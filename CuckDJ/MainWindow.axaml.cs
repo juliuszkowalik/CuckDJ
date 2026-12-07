@@ -39,6 +39,14 @@ public sealed partial class MainWindow : Window
     internal MainWindow(LocalDatabase database)
     {
         InitializeComponent();
+        if (Screens.Primary is { } screen)
+        {
+            // The work area excludes the taskbar or Dock. Leave room for the native window frame.
+            Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling - 24);
+            Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 48);
+            MinWidth = Math.Min(MinWidth, Width);
+            MinHeight = Math.Min(MinHeight, Height);
+        }
         VersionText.Text = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         this.database = database;
         audioOutput = database.GetAudioOutputSettings();
@@ -58,6 +66,18 @@ public sealed partial class MainWindow : Window
         else RefreshSet();
     }
 
+    private void MainLayoutResized(object sender, SizeChangedEventArgs e)
+    {
+        var layout = (Grid)sender;
+        var size = ClientSize;
+        layout.Classes.Set("compact", size.Width < 1000 || size.Height < 650);
+        var narrow = size.Width < 850;
+        if (layout.Classes.Contains("narrow") == narrow) return;
+
+        Workspace.ColumnDefinitions = new ColumnDefinitions(narrow ? "164,*,1.15*" : "200,*,1.55*");
+        layout.Classes.Set("narrow", narrow);
+    }
+
     private async void ImportXml(object sender, RoutedEventArgs e)
     {
         if (importingLibrary || exporting) return;
@@ -74,26 +94,21 @@ public sealed partial class MainWindow : Window
             if (files.Count == 0) return;
 
             LibraryProgress.IsVisible = true;
-            StatusText.Text = "Reading rekordbox XML…";
+            StatusText.Text = null;
             using var file = files[0];
             await using var stream = await file.OpenReadAsync();
             var library = await Task.Run(() => RekordboxXmlImporter.Parse(stream));
             if (!IsVisible) return;
             var undoTrackIds = undoHistory.Values.SelectMany(history => history).SelectMany(snapshot => snapshot);
-            var retained = database.ImportLibrary(library, undoTrackIds);
+            database.ImportLibrary(library, undoTrackIds);
             StopPreview();
             if (project != null) RefreshPlaylistList();
             RefreshSet();
-            StatusText.Text = $"Library imported · {library.Tracks.Count} tracks · {library.Playlists.Count} playlists"
-                + (retained == 0 ? "" : $" · {retained} tracks kept in existing sets");
         }
         catch (Exception exception)
         {
             if (IsVisible)
-            {
-                StatusText.Text = "Library import failed.";
                 await ShowMessage("Could not read rekordbox library", exception.Message);
-            }
         }
         finally
         {
@@ -143,7 +158,7 @@ public sealed partial class MainWindow : Window
         LibrarySort.IsVisible = true;
         RefreshPlaylistList();
         RefreshSet();
-        StatusText.Text = $"Opened “{project.Name}”.";
+        StatusText.Text = null;
     }
 
     private async void RenameProject(object sender, RoutedEventArgs e)
