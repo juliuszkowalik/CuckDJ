@@ -77,7 +77,6 @@ public sealed partial class MainWindow
             database.SaveAudioOutputSettings(selection);
             audioOutput = selection;
             StopPreview();
-            StatusText.Text = $"Preview audio output set to {device.Name}.";
         }
         catch (Exception exception)
         {

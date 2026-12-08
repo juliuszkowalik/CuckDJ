@@ -23,7 +23,7 @@ public sealed partial class MainWindow
             if (!IsVisible) return;
             if (project?.Id != exportProject.Id || !entries.SequenceEqual(snapshot))
             {
-                StatusText.Text = "The set changed during the file check. Export again to check the latest version.";
+                await ShowMessage("Setlist changed", "Export again to check the latest version.");
                 return;
             }
             if (export.MissingPaths.Count > 0 && !await ConfirmExport(export)) return;
@@ -40,8 +40,6 @@ public sealed partial class MainWindow
             if (file == null) return;
 
             await WriteExport(file, export.Content);
-            if (IsVisible)
-                StatusText.Text = $"Exported “{file.Name}” · {export.ReadyCount} ready · {export.UnavailableCount} unavailable · {export.OmittedCount} omitted";
         }
         catch (Exception exception)
         {
@@ -156,12 +154,11 @@ public sealed partial class MainWindow
             if (!IsVisible || project?.Id != projectId) return;
             if (paths.Count == 0)
             {
-                StatusText.Text = "No matching local audio files found.";
+                await ShowMessage("Could not relink audio", "No matching local audio files found.");
                 return;
             }
             database.RelinkTracks(projectId, paths);
             RefreshSet();
-            StatusText.Text = $"Relinked {paths.Count} audio {(paths.Count == 1 ? "file" : "files")}.";
         }
         catch (Exception exception)
         {

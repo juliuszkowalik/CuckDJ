@@ -96,7 +96,7 @@ namespace CuckDJ
                 NotifyPreviewAction();
             }
         }
-        [Ignore] public string PreviewButtonLabel => !IsPreviewing ? "▶" : previewPaused ? "Resume" : "Pause";
+        [Ignore] public string PreviewButtonLabel => IsPreviewing && !previewPaused ? "Ⅱ" : "▶";
 
         internal void SetPreviewState(bool active, bool paused)
         {
@@ -129,15 +129,15 @@ namespace CuckDJ
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewHint)));
         }
         [Ignore] public string DurationLabel { get { return DurationSeconds > 0 ? TimeLabel(DurationSeconds) : "—"; } }
+        [Ignore] public string BpmLabel => double.IsFinite(Bpm) && Bpm > 0 ? Bpm.ToString("0.#") : "—";
         [Ignore] public string ArtistLabel { get { return String.IsNullOrWhiteSpace(Artist) ? "Unknown artist" : Artist; } }
         [Ignore] public string ArtistTitle { get { return String.IsNullOrWhiteSpace(Artist) ? Title : Artist + " — " + Title; } }
         [Ignore] public string LibraryLine
         {
             get
             {
-                var tempo = Bpm > 0 ? Bpm.ToString("0.#") + " BPM" : "— BPM";
                 var genre = String.IsNullOrWhiteSpace(Genre) ? "" : " · " + Genre;
-                return tempo + " · " + (Camelot ?? "—") + " · " + DurationLabel + genre;
+                return BpmLabel + " BPM · " + (Camelot ?? "—") + " · " + DurationLabel + genre;
             }
         }
 
@@ -187,6 +187,7 @@ namespace CuckDJ
         public TrackRecord Track { get; set; }
         public int Score { get; set; }
         public bool HasTransitionScore { get; set; }
+        public bool IsTopSuggestion { get; internal set; }
         public string ScoreLabel => HasTransitionScore ? $"{Score}/100" : "—";
         public string ScoreBreakdown { get; set; }
     }

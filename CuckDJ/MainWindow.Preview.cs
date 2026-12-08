@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -121,7 +122,6 @@ public sealed partial class MainWindow
         if (!OperatingSystem.IsWindows() || !track.CanPreview)
         {
             StopPreview();
-            StatusText.Text = track.PreviewHint;
             return;
         }
 
@@ -140,7 +140,6 @@ public sealed partial class MainWindow
             previewPlayer.PlaybackStopped += PreviewFinished;
             previewPlayer.Play();
             PreviewTrackText.Text = track.ArtistTitle;
-            TogglePreviewButton.Content = "Pause";
             UpdatePreviewPosition();
             previewTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
                 (_, _) => UpdatePreviewPosition());
@@ -210,13 +209,16 @@ public sealed partial class MainWindow
         PreviousPreviewButton.IsEnabled = supportsPreview && index > 0;
         NextPreviewButton.IsEnabled = supportsPreview && index >= 0 && index < previewSelection.Items.Count - 1;
         TogglePreviewButton.IsEnabled = hasPreview || (supportsPreview && selectedTrack != null);
+        var toggleAction = hasPreview ? previewPaused ? "Resume preview" : "Pause preview" : "Play preview";
+        TogglePreviewButton.Content = hasPreview && !previewPaused ? "Ⅱ" : "▶";
+        AutomationProperties.SetName(TogglePreviewButton, toggleAction);
+        ToolTip.SetTip(TogglePreviewButton, toggleAction);
         PreviewSeek.IsEnabled = hasPreview;
         if (!hasPreview)
         {
             PreviewTrackText.Text = "Nothing playing";
             PreviewTime.Text = "";
             PreviewSeek.Value = 0;
-            TogglePreviewButton.Content = "Play";
         }
     }
 
@@ -275,18 +277,11 @@ public sealed partial class MainWindow
         }
         try
         {
-            if (previewPaused)
-            {
-                previewPlayer.Play();
-                TogglePreviewButton.Content = "Pause";
-            }
-            else
-            {
-                previewPlayer.Pause();
-                TogglePreviewButton.Content = "Resume";
-            }
+            if (previewPaused) previewPlayer.Play();
+            else previewPlayer.Pause();
             previewPaused = !previewPaused;
             UpdatePreviewRows();
+            RefreshPreviewNavigation();
         }
         catch (Exception exception)
         {
@@ -306,7 +301,7 @@ public sealed partial class MainWindow
     {
         Trace.WriteLine(exception);
         StopPreview();
-        StatusText.Text = "Could not play this preview. Check the file or choose another output in Audio.";
+        if (IsVisible) _ = ShowMessage("Could not play preview", "Check the file or choose another output in Audio.");
     }
 
     private void StopPreview()

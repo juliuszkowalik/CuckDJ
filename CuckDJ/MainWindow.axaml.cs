@@ -16,8 +16,8 @@ public sealed partial class MainWindow : Window
 {
     private static readonly DataFormat<TrackRecord> LibraryDrag = DataFormat.CreateInProcessFormat<TrackRecord>("vibe-library-track");
     private static readonly DataFormat<SetEntry> SetDrag = DataFormat.CreateInProcessFormat<SetEntry>("vibe-set-entry");
-    private static readonly IBrush BpmBrush = new SolidColorBrush(Color.Parse("#C3F385"));
-    private static readonly IBrush ChartGridBrush = new SolidColorBrush(Color.Parse("#343740"));
+    private static readonly IBrush BpmBrush = new SolidColorBrush(Color.Parse("#CCF586"));
+    private static readonly IBrush ChartGridBrush = new SolidColorBrush(Color.Parse("#393B40"));
     private static readonly FilePickerFileType XmlFile = new("rekordbox XML") { Patterns = ["*.xml"] };
     private static readonly FilePickerFileType M3uFile = new("M3U8 playlist") { Patterns = ["*.m3u8"] };
 
@@ -71,10 +71,10 @@ public sealed partial class MainWindow : Window
         var layout = (Grid)sender;
         var size = ClientSize;
         layout.Classes.Set("compact", size.Width < 1000 || size.Height < 650);
-        var narrow = size.Width < 850;
+        var narrow = size.Width < 950;
         if (layout.Classes.Contains("narrow") == narrow) return;
 
-        Workspace.ColumnDefinitions = new ColumnDefinitions(narrow ? "164,*,1.15*" : "200,*,1.55*");
+        Workspace.ColumnDefinitions = new ColumnDefinitions(narrow ? "146,*,1.2*" : "0.56*,*,1.5*");
         layout.Classes.Set("narrow", narrow);
     }
 
@@ -93,8 +93,6 @@ public sealed partial class MainWindow : Window
             });
             if (files.Count == 0) return;
 
-            LibraryProgress.IsVisible = true;
-            StatusText.Text = null;
             using var file = files[0];
             await using var stream = await file.OpenReadAsync();
             var library = await Task.Run(() => RekordboxXmlImporter.Parse(stream));
@@ -114,7 +112,6 @@ public sealed partial class MainWindow : Window
         {
             importingLibrary = false;
             ImportButton.IsEnabled = true;
-            LibraryProgress.IsVisible = false;
             if (IsVisible) RefreshSummary();
         }
     }
@@ -149,16 +146,13 @@ public sealed partial class MainWindow : Window
         project = selected;
         ShowSettings();
         NoProject.IsVisible = false;
-        ProjectPicker.IsVisible = true;
+        ProjectPicker.IsEnabled = true;
         ProjectSettings.IsVisible = true;
-        DeleteProjectButton.IsVisible = true;
-        RenameProjectButton.IsVisible = true;
         PlaylistSection.IsVisible = true;
         SearchBox.IsVisible = true;
         LibrarySort.IsVisible = true;
         RefreshPlaylistList();
         RefreshSet();
-        StatusText.Text = null;
     }
 
     private async void RenameProject(object sender, RoutedEventArgs e)
@@ -184,7 +178,6 @@ public sealed partial class MainWindow : Window
         try
         {
             database.RenameProject(target, name);
-            StatusText.Text = $"Renamed set to “{name}”.";
         }
         catch (Exception exception)
         {
@@ -227,13 +220,12 @@ public sealed partial class MainWindow : Window
             SetPreviewSelection(null);
             StopPreview();
             NoProject.IsVisible = true;
-            ProjectPicker.IsVisible = ProjectSettings.IsVisible = DeleteProjectButton.IsVisible = RenameProjectButton.IsVisible = false;
+            ProjectPicker.IsEnabled = ProjectSettings.IsVisible = false;
             PlaylistSection.IsVisible = false;
             SearchBox.IsVisible = LibrarySort.IsVisible = false;
             PlaylistList.ItemsSource = null;
             RefreshSet();
         }
-        StatusText.Text = $"Deleted “{target.Name}”.";
     }
 
     private void ShowSettings()
@@ -424,6 +416,7 @@ public sealed partial class MainWindow : Window
             $"{entries.Count} {tracks} · {TimeLabel(seconds)} total track time" +
             (unknown == 0 ? "" : $" · {unknown} unknown duration");
         EmptySet.IsVisible = entries.Count == 0;
+        SetColumns.IsVisible = entries.Count > 0;
         EmptySet.Text = project == null ? "No tracks in the setlist." : "Add your first track from the library.";
         ExportButton.IsEnabled = entries.Count > 0 && !exporting && !importingLibrary;
         ClearSetButton.IsEnabled = entries.Count > 0;
@@ -446,6 +439,8 @@ public sealed partial class MainWindow : Window
         if (TransitionMode.SelectedIndex > 0 && SetList.SelectedIndex < 0)
         {
             SetPreviewItems(RecommendationList, null);
+            RecommendationPlacementCard.IsVisible = false;
+            RecommendationHint.IsVisible = true;
             RecommendationHint.Text = "Select a track in the setlist.";
             return;
         }
@@ -457,14 +452,28 @@ public sealed partial class MainWindow : Window
         var showAll = ShowAllCandidates.IsChecked == true || (replace && entries.Count == 1);
         var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace, range,
             RepeatArtist.IsChecked == true, showAll);
+        if (recommendations.Count > 0) recommendations[0].IsTopSuggestion = true;
         foreach (var recommendation in recommendations)
             recommendation.Track.SetPreviewState(IsPreviewTrack(recommendation.Track), previewPaused);
         SetPreviewItems(RecommendationList, recommendations);
-        var target = replace ? $"Replace #{position + 1}" : $"Insert at #{position + 1}";
+        var before = TransitionMode.SelectedIndex == 1;
+        var anchorIndex = replace || before ? position : position - 1;
+        var anchor = entries[anchorIndex];
+        var target = replace ? $"Replace #{anchorIndex + 1}"
+            : before ? $"Insert before #{anchorIndex + 1}" : $"Insert after #{anchorIndex + 1}";
         var matches = recommendations.Count == 0 ? "No matches" : $"{recommendations.Count} candidates";
         var tempoHint = showAll ? "" : $"{SignedBpm(range.Minimum)} to {SignedBpm(range.Maximum)} BPM · ";
-        RecommendationHint.Text = $"{target} · {matches}\n{tempoHint}Target {SignedBpm(range.Midpoint)} BPM"
+        var hint = $"{target} · {matches}\n{tempoHint}Target {SignedBpm(range.Midpoint)} BPM"
             + (recommendations.Count == 0 && !showAll ? "\nTry wider BPM or all candidates." : "");
+        RecommendationPlacementText.Text = target.ToUpperInvariant();
+        RecommendationAnchorTitle.Text = anchor.Title;
+        RecommendationAnchorArtist.Text = anchor.Artist;
+        RecommendationAnchorDetails.Text = anchor.Track is { } track
+            ? $"{track.BpmLabel} BPM · {track.Camelot ?? "—"}" : "";
+        ToolTip.SetTip(RecommendationPlacementCard, hint);
+        RecommendationPlacementCard.IsVisible = recommendations.Count > 0;
+        RecommendationHint.IsVisible = recommendations.Count == 0;
+        RecommendationHint.Text = hint;
     }
 
     private (int Position, bool Replace) RecommendationPlacement()
@@ -512,7 +521,6 @@ public sealed partial class MainWindow : Window
             database.ReplaceInSet(project.Id, entries[position].Id, recommendation.Track.Id);
             RecordSetEdit(before);
             RefreshSet();
-            StatusText.Text = $"Replaced track #{position + 1} with “{recommendation.Track.Title}”.";
         }
         else if (!InsertTrack(recommendation.Track, position)) return;
 
@@ -525,14 +533,9 @@ public sealed partial class MainWindow : Window
     {
         if (project == null || track.ProjectId != LocalDatabase.LibraryOwnerId) return false;
         var before = CaptureSet();
-        if (!database.AddToSet(project.Id, track.Id, index))
-        {
-            StatusText.Text = "This track is already in the setlist.";
-            return false;
-        }
+        if (!database.AddToSet(project.Id, track.Id, index)) return false;
         RecordSetEdit(before);
         RefreshSet();
-        StatusText.Text = $"Added “{track.Title}”.";
         return true;
     }
 
@@ -567,7 +570,6 @@ public sealed partial class MainWindow : Window
         database.SaveSetOrder(currentProject.Id, []);
         RecordSetEdit(before);
         RefreshSet();
-        StatusText.Text = "Setlist cleared.";
     }
 
     private void ReorderTrack(int from, int to)
@@ -600,7 +602,6 @@ public sealed partial class MainWindow : Window
         database.RestoreSet(project.Id, history.Peek());
         history.Pop();
         RefreshSet();
-        StatusText.Text = "Undid the last set edit.";
     }
 
     private void UndoKeyDown(object sender, KeyEventArgs e)
@@ -653,7 +654,7 @@ public sealed partial class MainWindow : Window
         var height = BpmChart.Bounds.Height;
         if (width <= inset * 2 || height <= inset * 2) return;
 
-        foreach (var y in new[] { inset, height / 2, height - inset })
+        foreach (var y in new[] { inset, height - inset })
             BpmChart.Children.Add(new Line { StartPoint = new Point(0, y), EndPoint = new Point(width, y), Stroke = ChartGridBrush, StrokeThickness = 1 });
 
         Point? previous = null;

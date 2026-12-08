@@ -2,18 +2,6 @@ namespace CuckDJ
 {
     public static class RecommendationEngine
     {
-        public static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
-            double bpmLimit)
-        {
-            return set == null || set.Count == 0 ? [] : Recommend(candidates, set, set.Count, false, bpmLimit).Take(5).ToList();
-        }
-
-        internal static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
-            int position, bool replace, double bpmLimit, bool allowSameArtist = false, bool showAll = false)
-        {
-            return Recommend(candidates, set, position, replace, new BpmRange(-bpmLimit, bpmLimit), allowSameArtist, showAll);
-        }
-
         internal static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
             int position, bool replace, BpmRange range, bool allowSameArtist = false, bool showAll = false)
         {
