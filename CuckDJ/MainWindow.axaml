@@ -288,8 +288,6 @@
                                             <Button Classes="compact preview" Classes.current="{Binding Track.IsPreviewing, FallbackValue=False}"
                                                     Click="PlayPreview" Content="{Binding Track.PreviewButtonLabel, FallbackValue=▶}"
                                                     ToolTip.Tip="{Binding Track.PreviewHint}" AutomationProperties.Name="{Binding Track.PreviewHint}" />
-                                            <Button Classes="compact" Content="↑" Click="MoveUp" AutomationProperties.Name="Move track up" />
-                                            <Button Classes="compact" Content="↓" Click="MoveDown" AutomationProperties.Name="Move track down" />
                                             <Button Classes="compact" Content="×" Click="RemoveTrack"
                                                     ToolTip.Tip="Remove from setlist" AutomationProperties.Name="Remove from setlist" />
                                         </StackPanel>
@@ -308,25 +306,28 @@
         </Grid>
 
         <StackPanel Grid.Row="2" Spacing="6">
-            <Grid x:Name="PreviewControls" ColumnDefinitions="*,1.2*,Auto" ColumnSpacing="12">
+            <Grid x:Name="PreviewControls" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto"
+                  ColumnSpacing="12" RowSpacing="4">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                     <TextBlock Classes="muted" Text="Preview" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" x:Name="PreviewTrackText" Text="Nothing playing"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </Grid>
-                <Grid Grid.Column="1" MaxWidth="400" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
-                    <Slider x:Name="PreviewSeek" AutomationProperties.Name="Preview position"
-                            ValueChanged="PreviewSeekChanged" VerticalAlignment="Center" IsEnabled="False" />
-                    <TextBlock Grid.Column="1" x:Name="PreviewTime" Classes="muted" VerticalAlignment="Center" />
-                    <Button Grid.Column="2" x:Name="PreviousPreviewButton" Classes="compact" Content="←" Click="PreviewPrevious"
-                            AutomationProperties.Name="Previous track" ToolTip.Tip="Previous track" IsEnabled="False" />
-                    <Button Grid.Column="3" x:Name="TogglePreviewButton" Classes="compact" Content="Play" Click="TogglePreview"
-                            MinWidth="64" HorizontalContentAlignment="Center" IsEnabled="False" />
-                    <Button Grid.Column="4" x:Name="NextPreviewButton" Classes="compact" Content="→" Click="PreviewNext"
-                            AutomationProperties.Name="Next track" ToolTip.Tip="Next track" IsEnabled="False" />
+                <Slider Grid.Column="1" x:Name="PreviewSeek" AutomationProperties.Name="Preview position"
+                        ValueChanged="PreviewSeekChanged" VerticalAlignment="Center" IsEnabled="False" />
+                <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock x:Name="PreviewTime" Classes="muted" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" x:Name="AudioButton" Classes="compact" Content="Audio" Click="ShowAudioSettings"
+                            ToolTip.Tip="Preview audio settings" />
                 </Grid>
-                <Button Grid.Column="2" x:Name="AudioButton" Classes="compact" Content="Audio" Click="ShowAudioSettings"
-                        HorizontalAlignment="Right" ToolTip.Tip="Preview audio settings" />
+                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                    <Button x:Name="PreviousPreviewButton" Classes="compact" Content="←" Click="PreviewPrevious"
+                            AutomationProperties.Name="Previous track" ToolTip.Tip="Previous track" IsEnabled="False" />
+                    <Button x:Name="TogglePreviewButton" Classes="compact" Content="Play" Click="TogglePreview"
+                            MinWidth="64" HorizontalContentAlignment="Center" IsEnabled="False" />
+                    <Button x:Name="NextPreviewButton" Classes="compact" Content="→" Click="PreviewNext"
+                            AutomationProperties.Name="Next track" ToolTip.Tip="Next track" IsEnabled="False" />
+                </StackPanel>
             </Grid>
             <ProgressBar x:Name="LibraryProgress" IsIndeterminate="True" IsVisible="False"
                          AutomationProperties.Name="Importing library" />

@@ -570,16 +570,6 @@ public sealed partial class MainWindow : Window
         StatusText.Text = "Setlist cleared.";
     }
 
-    private void MoveUp(object sender, RoutedEventArgs e) => MoveTrack(sender, -1);
-    private void MoveDown(object sender, RoutedEventArgs e) => MoveTrack(sender, 1);
-
-    private void MoveTrack(object sender, int offset)
-    {
-        if (sender is not Control { DataContext: SetEntry entry }) return;
-        var index = entries.IndexOf(entry);
-        if (index >= 0) ReorderTrack(index, index + offset);
-    }
-
     private void ReorderTrack(int from, int to)
     {
         if (from == to || to < 0 || to >= entries.Count) return;
