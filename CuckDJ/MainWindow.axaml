@@ -459,9 +459,9 @@
         </Grid>
 
         <Border Grid.Row="2" BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,1,0,0" Padding="20,12">
-            <Grid ColumnDefinitions="*,1.8*,*" RowDefinitions="Auto,Auto"
+            <Grid ColumnDefinitions="*,1.8*,*" RowDefinitions="Auto,Auto,Auto"
                   ColumnSpacing="12" RowSpacing="2">
-                <Grid Grid.RowSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <TextBlock Classes="muted preview-caption" Text="Preview" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" x:Name="PreviewTrackText" Text="Nothing playing" FontWeight="SemiBold"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -481,6 +481,24 @@
                     <TextBlock x:Name="PreviewTime" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <Button Grid.Column="1" x:Name="AudioButton" Classes="compact" Content="Audio" Click="ShowAudioSettings"
                             ToolTip.Tip="Preview audio settings" />
+                </Grid>
+                <Button Grid.Row="1" Grid.Column="0" x:Name="MixButton" Classes="compact" Content="Mix selected"
+                        Click="ToggleMixPreview" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                        ToolTip.Tip="Play one track, select another, then mix them" IsEnabled="False" />
+                <Grid Grid.Row="2" Grid.ColumnSpan="3" x:Name="MixControls" ColumnDefinitions="*,Auto"
+                      ColumnSpacing="12" Margin="0,6,0,0" IsVisible="False">
+                    <TextBlock x:Name="MixTrackText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="SyncMixButton" Classes="compact" Content="Sync off" Click="ToggleMixSync" />
+                        <Button Classes="compact" Content="−20 ms" Click="NudgeMixEarlier"
+                                ToolTip.Tip="Move the second track 20 ms earlier" />
+                        <Button Classes="compact" Content="+20 ms" Click="NudgeMixLater"
+                                ToolTip.Tip="Move the second track 20 ms later" />
+                        <Slider x:Name="MixBalance" Classes="preview-seek" Value="0.5" Minimum="0" Maximum="1"
+                                SmallChange="0.05" LargeChange="0.1" Width="80" VerticalAlignment="Center"
+                                AutomationProperties.Name="Mix balance" ToolTip.Tip="Balance between the first and second tracks"
+                                ValueChanged="MixBalanceChanged" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Border>

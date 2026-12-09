@@ -18,6 +18,10 @@ public sealed partial class MainWindow
 {
     private IWavePlayer previewPlayer;
     private AudioFileReader previewReader;
+    private AudioFileReader mixReader;
+    private MixPreviewSource previewMix;
+    private TrackRecord mixTrack;
+    private bool mixSynced;
     private IDisposable previewEndpoint;
     private int? previewTrackId;
     private bool previewPaused;
@@ -131,14 +135,32 @@ public sealed partial class MainWindow
             return;
         }
 
+        StartPreview(track, null, 0, false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void StartPreview(TrackRecord track, TrackRecord follow, double position, bool paused)
+    {
         StopPreview();
         try
         {
             previewReader = new AudioFileReader(track.FilePath);
             previewTrackId = track.Id;
+            previewPaused = paused;
+            if (follow != null)
+            {
+                mixReader = new AudioFileReader(follow.FilePath);
+                previewMix = new MixPreviewSource(previewReader, mixReader, track, follow, position);
+                mixTrack = follow;
+                mixSynced = previewMix.CanSync;
+                if (mixSynced) previewMix.SetSync(true, atStart: true);
+                MixBalance.Value = 0.5;
+            }
+            else if (position > 0) previewReader.CurrentTime = TimeSpan.FromSeconds(position);
+
             InitializePreviewPlayer();
             previewPlayer.PlaybackStopped += PreviewFinished;
-            previewPlayer.Play();
+            if (!previewPaused) previewPlayer.Play();
             PreviewTrackText.Text = track.ArtistTitle;
             UpdatePreviewPosition();
             previewTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background,
@@ -153,8 +175,10 @@ public sealed partial class MainWindow
         }
     }
 
-    private bool IsPreviewTrack(TrackRecord track) => previewReader != null && previewTrackId == track.Id &&
-        TrackRecord.FilePathComparer.Equals(previewReader.FileName, track.FilePath);
+    private bool IsPreviewTrack(TrackRecord track) =>
+        (previewReader != null && previewTrackId == track.Id &&
+            TrackRecord.FilePathComparer.Equals(previewReader.FileName, track.FilePath)) ||
+        (mixTrack?.Id == track.Id && TrackRecord.FilePathComparer.Equals(mixTrack.FilePath, track.FilePath));
 
     private void UpdatePreviewRows()
     {
@@ -172,7 +196,7 @@ public sealed partial class MainWindow
         try
         {
             var duration = previewReader.TotalTime.TotalSeconds;
-            var elapsed = previewReader.CurrentTime.TotalSeconds;
+            var elapsed = previewMix?.LeadPosition ?? previewReader.CurrentTime.TotalSeconds;
             PreviewSeek.Maximum = Math.Max(0.01, duration);
             PreviewSeek.Value = Math.Clamp(elapsed, 0, PreviewSeek.Maximum);
             PreviewTime.Text = $"{TimeLabel((long)elapsed)} / {TimeLabel((long)duration)}";
@@ -214,6 +238,17 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(TogglePreviewButton, toggleAction);
         ToolTip.SetTip(TogglePreviewButton, toggleAction);
         PreviewSeek.IsEnabled = hasPreview;
+        var mixing = previewMix != null;
+        MixControls.IsVisible = mixing;
+        MixButton.Content = mixing ? "End mix" : "Mix selected";
+        MixButton.IsEnabled = supportsPreview && (mixing || (hasPreview && selectedTrack is { CanPreview: true } &&
+            !IsPreviewTrack(selectedTrack) && !TrackRecord.FilePathComparer.Equals(previewReader.FileName, selectedTrack.FilePath)));
+        MixTrackText.Text = mixTrack?.ArtistTitle;
+        SyncMixButton.IsEnabled = previewMix?.CanSync == true;
+        SyncMixButton.Content = mixSynced ? previewMix.HasBeatGrids ? "Beat sync on" : "BPM sync on" : "Sync off";
+        ToolTip.SetTip(SyncMixButton, previewMix?.CanSync == false
+            ? "Sync needs BPM on both tracks and a tempo change within 25%."
+            : "Match tempo, and align beats when both tracks have an imported beatgrid.");
         if (!hasPreview)
         {
             PreviewTrackText.Text = "Nothing playing";
@@ -227,7 +262,8 @@ public sealed partial class MainWindow
         if (previewReader == null) return;
         try
         {
-            previewReader.CurrentTime = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, previewReader.TotalTime.TotalSeconds));
+            if (previewMix != null) previewMix.SeekLead(seconds);
+            else previewReader.CurrentTime = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, previewReader.TotalTime.TotalSeconds));
             UpdatePreviewPosition();
         }
         catch (Exception exception)
@@ -239,11 +275,11 @@ public sealed partial class MainWindow
     [SupportedOSPlatform("windows")]
     private void InitializePreviewPlayer()
     {
+        ISampleProvider source = previewMix != null ? previewMix : previewReader;
         if (audioOutput.Driver == AudioDriver.Asio)
         {
             var asio = new AsioOut(audioOutput.DeviceId);
             previewPlayer = asio;
-            ISampleProvider source = previewReader;
             if (source.WaveFormat.Channels == 1 && asio.DriverOutputChannelCount >= 2)
                 source = new MonoToStereoSampleProvider(source);
             if (!asio.IsSampleRateSupported(source.WaveFormat.SampleRate))
@@ -265,7 +301,7 @@ public sealed partial class MainWindow
         if (endpoint.State != DeviceState.Active || endpoint.DataFlow != DataFlow.Render)
             throw new InvalidOperationException("The selected audio output is unavailable.");
         previewPlayer = new WasapiPlayerBuilder().WithDevice(endpoint).Build();
-        previewPlayer.Init(previewReader);
+        previewPlayer.Init(previewMix == null ? previewReader : source.ToWaveProvider());
     }
 
     private void TogglePreview(object sender, RoutedEventArgs e)
@@ -308,9 +344,14 @@ public sealed partial class MainWindow
     {
         var player = previewPlayer;
         var reader = previewReader;
+        var secondReader = mixReader;
         var endpoint = previewEndpoint;
         previewPlayer = null;
         previewReader = null;
+        mixReader = null;
+        previewMix = null;
+        mixTrack = null;
+        mixSynced = false;
         previewTrackId = null;
         previewEndpoint = null;
         previewPaused = false;
@@ -330,6 +371,49 @@ public sealed partial class MainWindow
         {
             endpoint?.Dispose();
             reader?.Dispose();
+            secondReader?.Dispose();
         }
     }
+
+    private void ToggleMixPreview(object sender, RoutedEventArgs e)
+    {
+        if (!OperatingSystem.IsWindows() || previewReader == null || previewTrackId is not int leadId ||
+            database.GetTrack(leadId) is not { CanPreview: true } lead) return;
+
+        var position = previewMix?.LeadPosition ?? previewReader.CurrentTime.TotalSeconds;
+        if (previewMix != null)
+        {
+            if (previewReader.Position >= previewReader.Length) StopPreview();
+            else StartPreview(lead, null, position, previewPaused);
+            return;
+        }
+
+        if (TrackFrom(previewSelection?.SelectedItem) is { CanPreview: true } follow &&
+            !LocalDatabase.IsDuplicate(lead, follow))
+            StartPreview(lead, follow, position, previewPaused);
+    }
+
+    private void ToggleMixSync(object sender, RoutedEventArgs e)
+    {
+        if (previewMix?.CanSync != true) return;
+        try
+        {
+            previewMix.SetSync(!mixSynced);
+            mixSynced = !mixSynced;
+            RefreshPreviewNavigation();
+        }
+        catch (Exception exception) { ReportPreviewError(exception); }
+    }
+
+    private void NudgeMixEarlier(object sender, RoutedEventArgs e) => NudgeMix(0.02);
+
+    private void NudgeMixLater(object sender, RoutedEventArgs e) => NudgeMix(-0.02);
+
+    private void NudgeMix(double seconds)
+    {
+        try { previewMix?.NudgeFollow(seconds); }
+        catch (Exception exception) { ReportPreviewError(exception); }
+    }
+
+    private void MixBalanceChanged(object sender, RangeBaseValueChangedEventArgs e) => previewMix?.SetBalance(e.NewValue);
 }

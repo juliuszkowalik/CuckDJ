@@ -99,6 +99,8 @@ namespace CuckDJ
         public string Title { get; set; }
         public string Artist { get; set; }
         public double Bpm { get; set; }
+        public double? BeatGridStart { get; set; }
+        public double? BeatGridBpm { get; set; }
         public string Tonality { get; set; }
         public string Camelot { get; set; }
         public string Genre { get; set; }

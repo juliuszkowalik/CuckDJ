@@ -1,6 +1,6 @@
 ﻿# CuckDJ
 
-CuckDJ 1.1.1 to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z eksportu XML rekordboxa i zapisywania ich jako playlisty M3U8.
+CuckDJ 1.2.0 to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z eksportu XML rekordboxa i zapisywania ich jako playlisty M3U8.
 
 ## Uruchomienie
 
@@ -23,6 +23,10 @@ W Riderze otwórz `CuckDJ.slnx` i uruchom projekt `CuckDJ` jako aplikację .NET.
 Po najechaniu kursorem na propozycję widać wynik i punkty za tempo, Camelot i gatunek. Wynik za tempo premiuje środek zakresu zmiany BPM. Zakres od −6 do +10 premiuje wzrost o +2 BPM. Tempo uwzględnia half-time i double-time, a porównanie tonacji korzysta z kodów Camelota. Przy wstawianiu lub podmianie w środku seta aplikacja sprawdza oba sąsiednie przejścia. Suma czasu utworów nie uwzględnia nakładania się ich w miksie.
 
 W sekcji **Algorithm Weights** ustawisz wagi dla danego seta. Domyślne wartości to 24 za tempo, 40 za Camelot i 8 za gatunek. Kliknij **Apply**, aby zapisać ustawienia i przeliczyć propozycje, lub **Reset**, aby przywrócić wartości domyślne. Waga 0 wyłącza punktację dla danego kryterium, a filtry przejść nadal obowiązują.
+
+Na Windows możesz odsłuchać przejście. Włącz odsłuch pierwszego utworu, zaznacz drugi i kliknij **Mix selected**. Przyciski **−20 ms** i **+20 ms** przesuwają drugi utwór, a suwak ustawia proporcje głośności. **End mix** wraca do odsłuchu pierwszego utworu.
+
+Synchronizacja dopasowuje tempo przez zmianę prędkości i wysokości dźwięku drugiego utworu. Jest dostępna przy zmianie prędkości do 25%. Po ponownym imporcie XML zawierającego siatki rytmiczne aplikacja używa pierwszego znacznika każdego utworu do wyrównania uderzeń. Przy zmiennym tempie lub bez siatek użyj przycisków przesunięcia, aby skorygować rozjazd.
 
 ## Dane lokalne
 

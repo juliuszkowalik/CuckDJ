@@ -38,12 +38,16 @@ namespace CuckDJ
                 if (String.IsNullOrWhiteSpace(key) || !knownKeys.Add(key)) continue;
                 var bpm = Number(Attr(element, "AverageBpm"));
                 var rawKey = Attr(element, "Tonality");
+                var beatGrid = element.Elements().Where(child => child.Name.LocalName == "TEMPO")
+                    .Select(ReadBeatGrid).OrderBy(grid => grid?.Start ?? double.PositiveInfinity).FirstOrDefault();
                 result.Tracks.Add(new TrackRecord
                 {
                     SourceKey = key,
                     Title = First(Attr(element, "Name"), "Unknown track"),
                     Artist = Attr(element, "Artist").Trim(),
                     Bpm = bpm,
+                    BeatGridStart = beatGrid?.Start,
+                    BeatGridBpm = beatGrid?.Bpm,
                     Tonality = rawKey,
                     Camelot = HarmonicRules.ToCamelot(rawKey),
                     Genre = Attr(element, "Genre"),
@@ -123,6 +127,14 @@ namespace CuckDJ
         {
             var attribute = element.Attributes().FirstOrDefault(a => a.Name.LocalName == name);
             return attribute == null ? "" : attribute.Value;
+        }
+
+        private static (double Start, double Bpm)? ReadBeatGrid(XElement element)
+        {
+            var bpm = Number(Attr(element, "Bpm"));
+            return bpm > 0 && double.TryParse(Attr(element, "Inizio"), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var start) && double.IsFinite(start) && start >= 0
+                ? (start, bpm) : null;
         }
 
         private static string First(string value, string fallback) { return String.IsNullOrWhiteSpace(value) ? fallback : value.Trim(); }
