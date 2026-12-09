@@ -86,6 +86,9 @@ namespace CuckDJ
                 BpmLimit = source?.BpmLimit ?? 8,
                 MinBpmChange = source?.MinBpmChange,
                 MaxBpmChange = source?.MaxBpmChange,
+                TempoWeight = source?.TempoWeight,
+                CamelotWeight = source?.CamelotWeight,
+                GenreWeight = source?.GenreWeight,
                 UseEntireLibrary = source?.UseEntireLibrary ?? true,
                 CreatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
             };
@@ -220,6 +223,15 @@ namespace CuckDJ
         public void SaveProject(ProjectRow project)
         {
             connection.Update(project);
+        }
+
+        internal void SaveRecommendationWeights(ProjectRow project, RecommendationWeights weights)
+        {
+            connection.Execute("UPDATE Projects SET TempoWeight = ?, CamelotWeight = ?, GenreWeight = ? WHERE Id = ?",
+                weights.Tempo, weights.Camelot, weights.Genre, project.Id);
+            project.TempoWeight = weights.Tempo;
+            project.CamelotWeight = weights.Camelot;
+            project.GenreWeight = weights.Genre;
         }
 
         private void WriteSetOrder(int projectId, IList<SetEntry> entries)

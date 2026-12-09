@@ -2,8 +2,13 @@ namespace CuckDJ
 {
     public static class RecommendationEngine
     {
+        private const int TempoPoints = 40;
+        private const int CamelotPoints = 24;
+        private const int GenrePoints = 8;
+
         internal static List<Recommendation> Recommend(IList<TrackRecord> candidates, IList<SetEntry> set,
-            int position, bool replace, BpmRange range, bool allowSameArtist = false, bool showAll = false)
+            int position, bool replace, BpmRange range, RecommendationWeights weights,
+            bool allowSameArtist = false, bool showAll = false)
         {
             var previous = position > 0 ? set[position - 1].Track : null;
             var nextIndex = replace ? position + 1 : position;
@@ -22,11 +27,11 @@ namespace CuckDJ
                 var hasTransitionScore = comparisons.Any(match => match.TempoDeviation.HasValue || match.Key.HasValue);
                 if (!showAll && (!hasTransitionScore || comparisons.Any(match => !match.Allowed))) continue;
 
-                var tempo = AveragePoints(comparisons.Select(match => match.Tempo));
-                var key = AveragePoints(comparisons.Select(match => match.Key));
-                var genre = AveragePoints(comparisons.Select(match => match.Genre));
-                var score = (int)Math.Round(((tempo ?? 0) + (key ?? 0) + (genre ?? 0)) * 100.0 / 72);
-                var breakdown = $"{Points(tempo, 40)} · {Points(key, 24)} · {Points(genre, 8)}";
+                var tempo = AveragePoints(comparisons.Select(match => match.Tempo)) * (weights.Tempo / (double)TempoPoints);
+                var key = AveragePoints(comparisons.Select(match => match.Key)) * (weights.Camelot / (double)CamelotPoints);
+                var genre = AveragePoints(comparisons.Select(match => match.Genre)) * (weights.Genre / (double)GenrePoints);
+                var score = (int)Math.Round(((tempo ?? 0) + (key ?? 0) + (genre ?? 0)) * 100.0 / weights.Total);
+                var breakdown = $"{Points(tempo, weights.Tempo)} · {Points(key, weights.Camelot)} · {Points(genre, weights.Genre)}";
                 var tempoDeviation = comparisons.Select(match => match.TempoDeviation)
                     .OfType<double>().DefaultIfEmpty(double.MaxValue).Average();
                 var item = new Recommendation
@@ -38,7 +43,7 @@ namespace CuckDJ
 
             return ranked.OrderByDescending(c => c.Item.HasTransitionScore)
                 .ThenByDescending(c => c.Item.Score)
-                .ThenBy(c => c.TempoDeviation)
+                .ThenBy(c => weights.Tempo > 0 ? c.TempoDeviation : 0)
                 .ThenBy(c => c.Item.Track.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(c => c.Item.Track.Id)
                 .Select(c => c.Item).ToList();
@@ -52,7 +57,7 @@ namespace CuckDJ
             double? change = double.IsFinite(from.Bpm) && from.Bpm > 0 && double.IsFinite(to.Bpm) && to.Bpm > 0
                 ? EffectiveBpmChange(from.Bpm, to.Bpm) : null;
             double? deviation = change is double delta ? Math.Abs(delta - range.Midpoint) : null;
-            int? tempo = deviation is double value ? (int)Math.Max(0, 40 - Math.Round(value * 4)) : null;
+            int? tempo = deviation is double value ? (int)Math.Max(0, TempoPoints - Math.Round(value * 4)) : null;
             int? genre = string.IsNullOrWhiteSpace(from.Genre) || string.IsNullOrWhiteSpace(to.Genre)
                 ? null : GenreScore(from.Genre, to.Genre);
             var inRange = change is not double known || range.Includes(known);
@@ -68,7 +73,8 @@ namespace CuckDJ
             return average.HasValue ? (int)Math.Round(average.Value) : null;
         }
 
-        private static string Points(int? value, int maximum) => value.HasValue ? $"{value}/{maximum}" : "—";
+        private static string Points(double? value, int maximum) =>
+            maximum == 0 ? "Off" : value.HasValue ? $"{value:0.#}/{maximum}" : "—";
 
         private static double EffectiveBpmChange(double previousBpm, double candidateBpm)
         {
@@ -95,8 +101,8 @@ namespace CuckDJ
         private static int GenreScore(string first, string second)
         {
             if (String.IsNullOrWhiteSpace(first) || String.IsNullOrWhiteSpace(second)) return 0;
-            if (String.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase)) return 8;
-            return first.IndexOf(second, StringComparison.OrdinalIgnoreCase) >= 0 || second.IndexOf(first, StringComparison.OrdinalIgnoreCase) >= 0 ? 4 : 0;
+            if (String.Equals(first.Trim(), second.Trim(), StringComparison.OrdinalIgnoreCase)) return GenrePoints;
+            return first.IndexOf(second, StringComparison.OrdinalIgnoreCase) >= 0 || second.IndexOf(first, StringComparison.OrdinalIgnoreCase) >= 0 ? GenrePoints / 2 : 0;
         }
     }
 }

@@ -148,6 +148,7 @@ public sealed partial class MainWindow : Window
         NoProject.IsVisible = false;
         ProjectPicker.IsEnabled = true;
         ProjectSettings.IsVisible = true;
+        AlgorithmWeightsSection.IsVisible = true;
         PlaylistSection.IsVisible = true;
         SearchBox.IsVisible = true;
         LibrarySort.IsVisible = true;
@@ -221,6 +222,7 @@ public sealed partial class MainWindow : Window
             StopPreview();
             NoProject.IsVisible = true;
             ProjectPicker.IsEnabled = ProjectSettings.IsVisible = false;
+            AlgorithmWeightsSection.IsVisible = false;
             PlaylistSection.IsVisible = false;
             SearchBox.IsVisible = LibrarySort.IsVisible = false;
             PlaylistList.ItemsSource = null;
@@ -234,6 +236,64 @@ public sealed partial class MainWindow : Window
         MinBpmChange.Text = SignedBpm(range.Minimum);
         MaxBpmChange.Text = SignedBpm(range.Maximum);
         BpmRangeError.IsVisible = false;
+        ShowAlgorithmWeights(project.Weights);
+    }
+
+    private void ShowAlgorithmWeights(RecommendationWeights weights)
+    {
+        TempoWeightInput.Text = weights.Tempo.ToString(CultureInfo.InvariantCulture);
+        CamelotWeightInput.Text = weights.Camelot.ToString(CultureInfo.InvariantCulture);
+        GenreWeightInput.Text = weights.Genre.ToString(CultureInfo.InvariantCulture);
+        AlgorithmWeightsError.IsVisible = false;
+    }
+
+    private void AlgorithmWeightsKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.Source is not TextBox) return;
+        ApplyAlgorithmWeights(sender, e);
+        e.Handled = true;
+    }
+
+    private void ApplyAlgorithmWeights(object sender, RoutedEventArgs e)
+    {
+        if (int.TryParse(TempoWeightInput.Text, out var tempo) &&
+            int.TryParse(CamelotWeightInput.Text, out var camelot) &&
+            int.TryParse(GenreWeightInput.Text, out var genre))
+        {
+            var weights = new RecommendationWeights(tempo, camelot, genre);
+            if (weights.IsValid)
+            {
+                SaveAlgorithmWeights(weights);
+                return;
+            }
+        }
+
+        AlgorithmWeightsError.Text = "Use whole numbers from 0 to 100. At least one must be above 0.";
+        AlgorithmWeightsError.IsVisible = true;
+    }
+
+    private void ResetAlgorithmWeights(object sender, RoutedEventArgs e) =>
+        SaveAlgorithmWeights(RecommendationWeights.Default);
+
+    private void SaveAlgorithmWeights(RecommendationWeights weights)
+    {
+        if (project == null) return;
+        if (weights == project.Weights)
+        {
+            ShowAlgorithmWeights(weights);
+            return;
+        }
+
+        try { database.SaveRecommendationWeights(project, weights); }
+        catch (SQLite.SQLiteException)
+        {
+            AlgorithmWeightsError.Text = "Could not save weights. Try again.";
+            AlgorithmWeightsError.IsVisible = true;
+            return;
+        }
+
+        ShowAlgorithmWeights(weights);
+        RefreshRecommendations();
     }
 
     private void SaveSettings(object sender, RoutedEventArgs e) => CommitSettings();
@@ -450,7 +510,7 @@ public sealed partial class MainWindow : Window
         var range = project.TempoRange;
         if (WiderBpm.IsChecked == true) range = range.Widen();
         var showAll = ShowAllCandidates.IsChecked == true || (replace && entries.Count == 1);
-        var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace, range,
+        var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace, range, project.Weights,
             RepeatArtist.IsChecked == true, showAll);
         if (recommendations.Count > 0) recommendations[0].IsTopSuggestion = true;
         foreach (var recommendation in recommendations)

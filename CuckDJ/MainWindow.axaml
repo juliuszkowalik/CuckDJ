@@ -194,6 +194,30 @@
                                            TextWrapping="Wrap" IsVisible="False" />
                             </StackPanel>
                         </StackPanel>
+                        <StackPanel x:Name="AlgorithmWeightsSection" Spacing="8" IsVisible="False"
+                                    KeyDown="AlgorithmWeightsKeyDown">
+                            <Border Height="1" Background="{StaticResource RuleBrush}" />
+                            <TextBlock Text="Algorithm Weights" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <Grid ColumnDefinitions="*,50" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
+                                <TextBlock Text="Tempo" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" x:Name="TempoWeightInput" MinWidth="0"
+                                         AutomationProperties.Name="Tempo weight" />
+                                <TextBlock Grid.Row="1" Text="Camelot" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="CamelotWeightInput" MinWidth="0"
+                                         AutomationProperties.Name="Camelot weight" />
+                                <TextBlock Grid.Row="2" Text="Genre" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="GenreWeightInput" MinWidth="0"
+                                         AutomationProperties.Name="Genre weight" />
+                            </Grid>
+                            <TextBlock Classes="muted" Text="0 removes points. Filters still apply." TextWrapping="Wrap" />
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Classes="compact" Content="Apply" Click="ApplyAlgorithmWeights" Margin="0,0,6,0" />
+                                <Button Classes="compact" Content="Reset" Click="ResetAlgorithmWeights"
+                                        ToolTip.Tip="Restore default weights" />
+                            </WrapPanel>
+                            <TextBlock x:Name="AlgorithmWeightsError" Classes="muted" Foreground="#FFA1AB"
+                                       TextWrapping="Wrap" IsVisible="False" />
+                        </StackPanel>
                         <StackPanel x:Name="PlaylistSection" Spacing="8" IsVisible="False">
                             <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,0,0,6" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">

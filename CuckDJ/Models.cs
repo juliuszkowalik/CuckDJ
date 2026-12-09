@@ -6,6 +6,14 @@ namespace CuckDJ
 {
     internal enum AudioDriver { Wasapi, Asio }
 
+    internal readonly record struct RecommendationWeights(int Tempo, int Camelot, int Genre)
+    {
+        internal static RecommendationWeights Default => new(24, 40, 8);
+        internal int Total => Tempo + Camelot + Genre;
+        internal bool IsValid => Tempo is >= 0 and <= 100 && Camelot is >= 0 and <= 100 &&
+            Genre is >= 0 and <= 100 && Total > 0;
+    }
+
     internal readonly record struct BpmRange(double Minimum, double Maximum)
     {
         internal double Midpoint => (Minimum + Maximum) / 2;
@@ -49,6 +57,19 @@ namespace CuckDJ
         public double? MinBpmChange { get; set; }
         public double? MaxBpmChange { get; set; }
         internal BpmRange TempoRange => new(MinBpmChange ?? -BpmLimit, MaxBpmChange ?? BpmLimit);
+        public int? TempoWeight { get; set; }
+        public int? CamelotWeight { get; set; }
+        public int? GenreWeight { get; set; }
+        internal RecommendationWeights Weights
+        {
+            get
+            {
+                var defaults = RecommendationWeights.Default;
+                var weights = new RecommendationWeights(TempoWeight ?? defaults.Tempo,
+                    CamelotWeight ?? defaults.Camelot, GenreWeight ?? defaults.Genre);
+                return weights.IsValid ? weights : defaults;
+            }
+        }
         public bool UseEntireLibrary { get; set; }
         public string CreatedUtc { get; set; }
         public event PropertyChangedEventHandler PropertyChanged;

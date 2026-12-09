@@ -1,6 +1,6 @@
 ﻿# CuckDJ
 
-CuckDJ 1.1.0 to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z eksportu XML rekordboxa i zapisywania ich jako playlisty M3U8.
+CuckDJ 1.1.1 to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z eksportu XML rekordboxa i zapisywania ich jako playlisty M3U8.
 
 ## Uruchomienie
 
@@ -21,6 +21,8 @@ W Riderze otwórz `CuckDJ.slnx` i uruchom projekt `CuckDJ` jako aplikację .NET.
 4. Kliknij **Export M3U8**, aby zapisać setlistę w UTF-8 w kolejności widocznej w aplikacji. Przed zapisem aplikacja wyświetli ewentualne problemy ze ścieżkami. W menu **⋯** przy utworze z brakującym plikiem użyj **Relink audio**, aby wskazać plik lub folder zastępczy. Jeśli wybierzesz eksport mimo ostrzeżenia, M3U8 zachowa znane ścieżki do niedostępnych plików i pominie pozycje bez poprawnej ścieżki.
 
 Po najechaniu kursorem na propozycję widać wynik i punkty za tempo, Camelot i gatunek. Wynik za tempo premiuje środek zakresu zmiany BPM. Zakres od −6 do +10 premiuje wzrost o +2 BPM. Tempo uwzględnia half-time i double-time, a porównanie tonacji korzysta z kodów Camelota. Przy wstawianiu lub podmianie w środku seta aplikacja sprawdza oba sąsiednie przejścia. Suma czasu utworów nie uwzględnia nakładania się ich w miksie.
+
+W sekcji **Algorithm Weights** ustawisz wagi dla danego seta. Domyślne wartości to 24 za tempo, 40 za Camelot i 8 za gatunek. Kliknij **Apply**, aby zapisać ustawienia i przeliczyć propozycje, lub **Reset**, aby przywrócić wartości domyślne. Waga 0 wyłącza punktację dla danego kryterium, a filtry przejść nadal obowiązują.
 
 ## Dane lokalne
 
