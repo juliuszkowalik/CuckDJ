@@ -8,23 +8,10 @@ namespace CuckDJ
 
     internal readonly record struct RecommendationWeights(int Tempo, int Camelot, int Genre)
     {
-        internal static RecommendationWeights Default => new(24, 40, 8);
+        internal static RecommendationWeights Default => new(32, 32, 8);
         internal int Total => Tempo + Camelot + Genre;
         internal bool IsValid => Tempo is >= 0 and <= 100 && Camelot is >= 0 and <= 100 &&
             Genre is >= 0 and <= 100 && Total > 0;
-    }
-
-    internal readonly record struct BpmRange(double Minimum, double Maximum)
-    {
-        internal double Midpoint => (Minimum + Maximum) / 2;
-
-        internal BpmRange Widen()
-        {
-            var extra = Math.Max(8, 16 - (Maximum - Minimum) / 2);
-            return new BpmRange(Minimum - extra, Maximum + extra);
-        }
-
-        internal bool Includes(double change) => change >= Minimum - 1e-9 && change <= Maximum + 1e-9;
     }
 
     [Table("AudioOutputSettings")]
@@ -56,7 +43,8 @@ namespace CuckDJ
         public double BpmLimit { get; set; }
         public double? MinBpmChange { get; set; }
         public double? MaxBpmChange { get; set; }
-        internal BpmRange TempoRange => new(MinBpmChange ?? -BpmLimit, MaxBpmChange ?? BpmLimit);
+        public bool? PreferGrowingBpm { get; set; }
+        internal bool GrowBpm => PreferGrowingBpm != false;
         public int? TempoWeight { get; set; }
         public int? CamelotWeight { get; set; }
         public int? GenreWeight { get; set; }
@@ -119,7 +107,7 @@ namespace CuckDJ
                 NotifyPreviewAction();
             }
         }
-        [Ignore] public string PreviewButtonLabel => IsPreviewing && !previewPaused ? "Ⅱ" : "▶";
+        [Ignore] public bool IsPreviewPlaying => IsPreviewing && !previewPaused;
 
         internal void SetPreviewState(bool active, bool paused)
         {
@@ -142,7 +130,7 @@ namespace CuckDJ
 
         private void NotifyPreviewAction()
         {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewButtonLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPreviewPlaying)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewHint)));
         }
 

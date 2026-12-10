@@ -234,7 +234,7 @@ public sealed partial class MainWindow
         NextPreviewButton.IsEnabled = supportsPreview && index >= 0 && index < previewSelection.Items.Count - 1;
         TogglePreviewButton.IsEnabled = hasPreview || (supportsPreview && selectedTrack != null);
         var toggleAction = hasPreview ? previewPaused ? "Resume preview" : "Pause preview" : "Play preview";
-        TogglePreviewButton.Content = hasPreview && !previewPaused ? "Ⅱ" : "▶";
+        TogglePreviewIcon.Classes.Set("pause", hasPreview && !previewPaused);
         AutomationProperties.SetName(TogglePreviewButton, toggleAction);
         ToolTip.SetTip(TogglePreviewButton, toggleAction);
         PreviewSeek.IsEnabled = hasPreview;

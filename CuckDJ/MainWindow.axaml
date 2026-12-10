@@ -11,6 +11,8 @@
         <SolidColorBrush x:Key="RaisedBrush" Color="#28292D" />
         <SolidColorBrush x:Key="RuleBrush" Color="#393B40" />
         <SolidColorBrush x:Key="AccentBrush" Color="#CCF586" />
+        <StreamGeometry x:Key="PlayPreviewGeometry">M 0,0 L 10,6 0,12 Z</StreamGeometry>
+        <StreamGeometry x:Key="PausePreviewGeometry">M 0,0 H 3 V 12 H 0 Z M 7,0 H 10 V 12 H 7 Z</StreamGeometry>
     </Window.Resources>
     <Window.Styles>
         <Style Selector="Border.panel">
@@ -57,17 +59,43 @@
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style Selector="RadioButton.bpm-direction">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#BFC2CA" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="SegmentBorder" Background="Transparent" BorderThickness="1" CornerRadius="5">
+                        <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.bpm-direction:checked">
+            <Setter Property="Foreground" Value="#1C2216" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="RadioButton.bpm-direction:focus-visible /template/ Border#SegmentBorder">
+            <Setter Property="BorderBrush" Value="#F3F4F5" />
+        </Style>
         <Style Selector="Button.preview">
             <Setter Property="MinWidth" Value="28" />
             <Setter Property="Padding" Value="6,4" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="Content" Value="▶" />
-            <Setter Property="FontSize" Value="11" />
             <Setter Property="ToolTip.Tip" Value="Preview track" />
             <Setter Property="AutomationProperties.Name" Value="Preview track" />
         </Style>
         <Style Selector="Button.preview.current">
             <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+        </Style>
+        <Style Selector="PathIcon.preview-glyph">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Data" Value="{StaticResource PlayPreviewGeometry}" />
+        </Style>
+        <Style Selector="PathIcon.preview-glyph.pause">
+            <Setter Property="Data" Value="{StaticResource PausePreviewGeometry}" />
         </Style>
         <Style Selector="Button.icon">
             <Setter Property="Width" Value="28" />
@@ -91,9 +119,6 @@
             <Setter Property="Width" Value="55" />
         </Style>
         <Style Selector="Grid#MainLayout.narrow TextBlock.set-metadata">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="Grid#MainLayout.narrow TextBlock.add-label">
             <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Grid#MainLayout.narrow TextBlock.preview-caption">
@@ -139,7 +164,9 @@
         <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,0,0,1" Padding="20,10,12,10">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12">
-                    <Button x:Name="ImportButton" Content="Import XML" Click="ImportXml" />
+                    <Button x:Name="ImportUsbButton" Content="Import USB" Click="ImportRekordbox"
+                            ToolTip.Tip="Import a rekordbox USB drive or copied export folder" />
+                    <Button x:Name="ImportButton" Content="Import XML" Click="ImportRekordbox" />
                     <Button x:Name="ExportButton" Content="Export M3U8"
                             Click="ExportM3u" IsEnabled="False" />
                 </StackPanel>
@@ -177,27 +204,35 @@
                                     </Button.Flyout>
                                 </Button>
                             </Grid>
-                            <StackPanel x:Name="ProjectSettings" Spacing="6" IsVisible="False"
-                                        LostFocus="SaveSettings" KeyDown="SettingsKeyDown">
-                                <TextBlock Text="BPM range" />
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                                    <StackPanel Spacing="3">
-                                        <TextBlock Classes="muted" Text="Min" />
-                                        <TextBox x:Name="MinBpmChange" MinWidth="0" AutomationProperties.Name="Minimum BPM change" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Spacing="3">
-                                        <TextBlock Classes="muted" Text="Max" />
-                                        <TextBox x:Name="MaxBpmChange" MinWidth="0" AutomationProperties.Name="Maximum BPM change" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock x:Name="BpmRangeError" Classes="muted" Foreground="#FFA1AB"
-                                           TextWrapping="Wrap" IsVisible="False" />
-                            </StackPanel>
                         </StackPanel>
-                        <StackPanel x:Name="AlgorithmWeightsSection" Spacing="8" IsVisible="False"
+                        <StackPanel x:Name="ScoringSection" Spacing="8" IsVisible="False"
                                     KeyDown="AlgorithmWeightsKeyDown">
                             <Border Height="1" Background="{StaticResource RuleBrush}" />
-                            <TextBlock Text="Algorithm Weights" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="Scoring" FontSize="16" FontWeight="SemiBold" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Tempo direction" />
+                                <Border Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource RuleBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="2" ClipToBounds="True">
+                                    <Grid x:Name="BpmDirectionSegments" ColumnDefinitions="*,*" Height="28" SizeChanged="BpmDirectionResized">
+                                        <Border x:Name="BpmDirectionThumb" Background="{StaticResource AccentBrush}"
+                                                CornerRadius="5" IsHitTestVisible="False">
+                                            <Border.RenderTransform>
+                                                <TranslateTransform>
+                                                    <TranslateTransform.Transitions>
+                                                        <Transitions>
+                                                            <DoubleTransition Property="X" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                                                        </Transitions>
+                                                    </TranslateTransform.Transitions>
+                                                </TranslateTransform>
+                                            </Border.RenderTransform>
+                                        </Border>
+                                        <RadioButton x:Name="GrowingBpm" GroupName="BpmDirection" Classes="bpm-direction"
+                                                     Content="Growing" Click="BpmDirectionChanged" />
+                                        <RadioButton Grid.Column="1" x:Name="DecreasingBpm" GroupName="BpmDirection"
+                                                     Classes="bpm-direction" Content="Decreasing" Click="BpmDirectionChanged" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
                             <Grid ColumnDefinitions="*,50" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
                                 <TextBlock Text="Tempo" VerticalAlignment="Center" />
                                 <TextBox Grid.Column="1" x:Name="TempoWeightInput" MinWidth="0"
@@ -209,7 +244,6 @@
                                 <TextBox Grid.Row="2" Grid.Column="1" x:Name="GenreWeightInput" MinWidth="0"
                                          AutomationProperties.Name="Genre weight" />
                             </Grid>
-                            <TextBlock Classes="muted" Text="0 removes points. Filters still apply." TextWrapping="Wrap" />
                             <WrapPanel Orientation="Horizontal">
                                 <Button Classes="compact" Content="Apply" Click="ApplyAlgorithmWeights" Margin="0,0,6,0" />
                                 <Button Classes="compact" Content="Reset" Click="ResetAlgorithmWeights"
@@ -248,22 +282,18 @@
 
             <Border Grid.Column="1" Classes="panel">
                 <Grid>
-                    <Grid x:Name="LibraryPanel" Classes="section" RowDefinitions="Auto,Auto,Auto,*">
+                    <Grid x:Name="LibraryPanel" Classes="section" RowDefinitions="Auto,Auto,*">
                         <WrapPanel>
                             <TextBlock Classes="heading" Text="Choose First Track" />
                             <TextBlock x:Name="LibraryCount" Classes="muted" VerticalAlignment="Center" Margin="8,0,0,0" />
                         </WrapPanel>
-                        <TextBox Grid.Row="1" x:Name="SearchBox" PlaceholderText="Search tracks or Camelot key"
-                                 AutomationProperties.Name="Search the library"
-                                 TextChanged="SearchChanged" IsVisible="False" />
-                        <ComboBox Grid.Row="2" x:Name="LibrarySort" SelectedIndex="0" SelectionChanged="LibrarySortChanged"
-                                  IsVisible="False" AutomationProperties.Name="Sort library">
-                            <ComboBoxItem Content="Sort by title" />
-                            <ComboBoxItem Content="Sort by BPM" />
-                            <ComboBoxItem Content="Sort by Camelot key" />
-                            <ComboBoxItem Content="Sort by duration" />
-                        </ComboBox>
-                        <ListBox Grid.Row="3" x:Name="LibraryList" KeyDown="LibraryKeyDown"
+                        <Grid Grid.Row="1" x:Name="LibraryToolbar" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="False">
+                            <TextBox x:Name="SearchBox" MinWidth="0" PlaceholderText="Search tracks or Camelot key"
+                                     AutomationProperties.Name="Search the library" TextChanged="SearchChanged" />
+                            <ComboBox Grid.Column="1" x:Name="LibrarySort" SelectionChanged="LibrarySortChanged"
+                                      AutomationProperties.Name="Sort library" />
+                        </Grid>
+                        <ListBox Grid.Row="2" x:Name="LibraryList" KeyDown="LibraryKeyDown"
                                  AutomationProperties.HelpText="Enter adds a track. Space previews it.">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="cuckDj:TrackRecord">
@@ -278,8 +308,9 @@
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                                             <Button Classes="compact preview" Classes.current="{Binding IsPreviewing}" Click="PlayPreview"
-                                                    Content="{Binding PreviewButtonLabel}" AutomationProperties.Name="{Binding PreviewHint}"
-                                                    ToolTip.Tip="{Binding PreviewHint}" />
+                                                    AutomationProperties.Name="{Binding PreviewHint}" ToolTip.Tip="{Binding PreviewHint}">
+                                                <PathIcon Classes="preview-glyph" Classes.pause="{Binding IsPreviewPlaying}" />
+                                            </Button>
                                             <Button Classes="compact" Content="+" Click="AddTrack"
                                                     AutomationProperties.Name="Add track to setlist" />
                                         </StackPanel>
@@ -287,34 +318,30 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <TextBlock Grid.Row="3" x:Name="EmptyLibrary" Classes="muted" TextWrapping="Wrap"
+                        <TextBlock Grid.Row="2" x:Name="EmptyLibrary" Classes="muted" TextWrapping="Wrap"
                                    TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    IsHitTestVisible="False" />
                     </Grid>
-                    <Grid x:Name="RecommendationPanel" Classes="section" IsVisible="False" RowDefinitions="Auto,Auto,Auto,Auto,*">
+                    <Grid x:Name="RecommendationPanel" Classes="section" IsVisible="False" RowDefinitions="Auto,Auto,Auto,*">
                         <TextBlock Classes="heading" Text="Track Suggestions" />
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                            <ComboBox x:Name="TransitionMode" SelectedIndex="0" SelectionChanged="TransitionSelectionChanged"
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <Grid>
+                                <TextBox x:Name="SuggestionSearch" MinWidth="0" Padding="30,5,8,5"
+                                         AutomationProperties.Name="Search suggested tracks" TextChanged="SuggestionSearchChanged" />
+                                <Path Data="M 11,6 A 5,5 0 1 1 1,6 A 5,5 0 1 1 11,6 M 10,10 L 15,15"
+                                      Stroke="#BFC2CA" StrokeThickness="1.5" StrokeLineCap="Round" IsHitTestVisible="False"
+                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" />
+                            </Grid>
+                            <ComboBox Grid.Column="1" x:Name="TransitionMode" SelectedIndex="0"
+                                      SelectionChanged="TransitionSelectionChanged"
                                       AutomationProperties.Name="Placement for suggested track">
                                 <ComboBoxItem Content="End of set" />
                                 <ComboBoxItem Content="Before selection" />
                                 <ComboBoxItem Content="After selection" />
                                 <ComboBoxItem Content="Replace selection" />
                             </ComboBox>
-                            <Grid Grid.Column="1">
-                                <TextBox x:Name="SuggestionSearch" Padding="30,5,8,5"
-                                         AutomationProperties.Name="Search suggested tracks" TextChanged="SuggestionSearchChanged" />
-                                <Path Data="M 11,6 A 5,5 0 1 1 1,6 A 5,5 0 1 1 11,6 M 10,10 L 15,15"
-                                      Stroke="#BFC2CA" StrokeThickness="1.5" StrokeLineCap="Round" IsHitTestVisible="False"
-                                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" />
-                            </Grid>
                         </Grid>
-                        <WrapPanel Grid.Row="2" Orientation="Horizontal">
-                            <CheckBox x:Name="WiderBpm" Content="Wider BPM" Margin="0,0,8,0" Click="SuggestionOptionsChanged" />
-                            <CheckBox x:Name="RepeatArtist" Content="Same artist" Margin="0,0,8,0" Click="SuggestionOptionsChanged" />
-                            <CheckBox x:Name="ShowAllCandidates" Content="All candidates" Click="SuggestionOptionsChanged" />
-                        </WrapPanel>
-                        <Grid Grid.Row="3">
+                        <Grid Grid.Row="2">
                             <Border x:Name="RecommendationPlacementCard" Background="{StaticResource RaisedBrush}"
                                     BorderBrush="{StaticResource RuleBrush}" BorderThickness="1" CornerRadius="6"
                                     IsVisible="False" ClipToBounds="True">
@@ -332,7 +359,7 @@
                             </Border>
                             <TextBlock x:Name="RecommendationHint" Classes="muted" TextWrapping="Wrap" />
                         </Grid>
-                        <ListBox Grid.Row="4" x:Name="RecommendationList" Classes="suggestions" KeyDown="SuggestionKeyDown"
+                        <ListBox Grid.Row="3" x:Name="RecommendationList" Classes="suggestions" KeyDown="SuggestionKeyDown"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="cuckDj:Recommendation">
@@ -346,15 +373,11 @@
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                 <Button Classes="compact preview" Classes.current="{Binding Track.IsPreviewing}" Click="PlayPreview"
-                                                        Content="{Binding Track.PreviewButtonLabel}" AutomationProperties.Name="{Binding Track.PreviewHint}"
-                                                        ToolTip.Tip="{Binding Track.PreviewHint}" />
-                                                <Button Classes="compact" Classes.add-suggestion="{Binding IsTopSuggestion}" Click="AddRecommendedTrack"
-                                                        ToolTip.Tip="Add suggested track" AutomationProperties.Name="Add suggested track">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock Text="+" />
-                                                        <TextBlock Classes="add-label" Text="Add" />
-                                                    </StackPanel>
+                                                        AutomationProperties.Name="{Binding Track.PreviewHint}" ToolTip.Tip="{Binding Track.PreviewHint}">
+                                                    <PathIcon Classes="preview-glyph" Classes.pause="{Binding Track.IsPreviewPlaying}" />
                                                 </Button>
+                                                <Button Classes="compact" Classes.add-suggestion="{Binding IsTopSuggestion}" Click="AddRecommendedTrack"
+                                                        Content="Add" ToolTip.Tip="Add suggested track" AutomationProperties.Name="Add suggested track" />
                                             </StackPanel>
                                         </Grid>
                                         <ToolTip.Tip>
@@ -431,8 +454,10 @@
                                                        Classes="set-time set-metadata" VerticalAlignment="Center" />
                                             <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                 <Button Classes="compact icon preview" Classes.current="{Binding Track.IsPreviewing, FallbackValue=False}"
-                                                        Click="PlayPreview" Content="{Binding Track.PreviewButtonLabel, FallbackValue=▶}"
-                                                        ToolTip.Tip="{Binding Track.PreviewHint}" AutomationProperties.Name="{Binding Track.PreviewHint}" />
+                                                        Click="PlayPreview" ToolTip.Tip="{Binding Track.PreviewHint}"
+                                                        AutomationProperties.Name="{Binding Track.PreviewHint}">
+                                                    <PathIcon Classes="preview-glyph" Classes.pause="{Binding Track.IsPreviewPlaying, FallbackValue=False}" />
+                                                </Button>
                                                 <Button Classes="compact icon" Content="⋯" ToolTip.Tip="Track actions" AutomationProperties.Name="Track actions">
                                                     <Button.Flyout>
                                                         <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -471,9 +496,11 @@
                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                     <Button x:Name="PreviousPreviewButton" Classes="compact icon" Content="‹" Click="PreviewPrevious"
                             AutomationProperties.Name="Previous track" ToolTip.Tip="Previous track" IsEnabled="False" />
-                    <Button x:Name="TogglePreviewButton" Classes="compact" Content="▶" Click="TogglePreview"
+                    <Button x:Name="TogglePreviewButton" Classes="compact" Click="TogglePreview"
                             AutomationProperties.Name="Play preview" ToolTip.Tip="Play preview"
-                            MinWidth="44" HorizontalContentAlignment="Center" IsEnabled="False" />
+                            MinWidth="44" HorizontalContentAlignment="Center" IsEnabled="False">
+                        <PathIcon x:Name="TogglePreviewIcon" Classes="preview-glyph" />
+                    </Button>
                     <Button x:Name="NextPreviewButton" Classes="compact icon" Content="›" Click="PreviewNext"
                             AutomationProperties.Name="Next track" ToolTip.Tip="Next track" IsEnabled="False" />
                 </StackPanel>

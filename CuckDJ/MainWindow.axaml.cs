@@ -21,6 +21,26 @@ public sealed partial class MainWindow : Window
     private static readonly FilePickerFileType XmlFile = new("rekordbox XML") { Patterns = ["*.xml"] };
     private static readonly FilePickerFileType M3uFile = new("M3U8 playlist") { Patterns = ["*.m3u8"] };
 
+    private enum TrackSortField { Bpm, Title, Camelot, Duration
+    }
+
+    private sealed record TrackSortOption(TrackSortField Field, string Label, bool Descending = false)
+    {
+        public override string ToString() => $"{Label} {(Descending ? "↓" : "↑")}";
+    }
+
+    private static readonly TrackSortOption[] LibrarySortOptions =
+    [
+        new(TrackSortField.Bpm, "BPM"),
+        new(TrackSortField.Bpm, "BPM", true),
+        new(TrackSortField.Title, "Title"),
+        new(TrackSortField.Title, "Title", true),
+        new(TrackSortField.Camelot, "Camelot"),
+        new(TrackSortField.Camelot, "Camelot", true),
+        new(TrackSortField.Duration, "Duration"),
+        new(TrackSortField.Duration, "Duration", true)
+    ];
+
     private readonly LocalDatabase database;
     private readonly ObservableCollection<ProjectRow> projects;
     private readonly ObservableCollection<SetEntry> entries = [];
@@ -57,6 +77,8 @@ public sealed partial class MainWindow : Window
             this.database.Dispose();
         };
         projects = new ObservableCollection<ProjectRow>(database.GetProjects());
+        LibrarySort.ItemsSource = LibrarySortOptions;
+        LibrarySort.SelectedIndex = 0;
         ProjectPicker.ItemsSource = projects;
         SetList.ItemsSource = entries;
         RegisterPreviewSelection();
@@ -78,25 +100,17 @@ public sealed partial class MainWindow : Window
         layout.Classes.Set("narrow", narrow);
     }
 
-    private async void ImportXml(object sender, RoutedEventArgs e)
+    private async void ImportRekordbox(object sender, RoutedEventArgs e)
     {
         if (importingLibrary || exporting) return;
         importingLibrary = true;
-        ImportButton.IsEnabled = false;
+        var fromUsb = sender == ImportUsbButton;
+        ImportButton.IsEnabled = ImportUsbButton.IsEnabled = false;
         RefreshSummary();
         try
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Import XML",
-                FileTypeFilter = [XmlFile]
-            });
-            if (files.Count == 0) return;
-
-            using var file = files[0];
-            await using var stream = await file.OpenReadAsync();
-            var library = await Task.Run(() => RekordboxXmlImporter.Parse(stream));
-            if (!IsVisible) return;
+            var library = fromUsb ? await ReadUsbLibrary() : await ReadXmlLibrary();
+            if (library == null || !IsVisible) return;
             var undoTrackIds = undoHistory.Values.SelectMany(history => history).SelectMany(snapshot => snapshot);
             database.ImportLibrary(library, undoTrackIds);
             StopPreview();
@@ -111,14 +125,39 @@ public sealed partial class MainWindow : Window
         finally
         {
             importingLibrary = false;
-            ImportButton.IsEnabled = true;
+            ImportButton.IsEnabled = ImportUsbButton.IsEnabled = true;
             if (IsVisible) RefreshSummary();
         }
     }
 
+    private async Task<ImportedLibrary> ReadUsbLibrary()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select a rekordbox USB drive or export folder"
+        });
+        if (folders.Count == 0) return null;
+        using var folder = folders[0];
+        var path = folder.TryGetLocalPath();
+        if (path == null) throw new InvalidDataException("Select a local drive or folder.");
+        return await Task.Run(() => RekordboxUsbImporter.Parse(path));
+    }
+
+    private async Task<ImportedLibrary> ReadXmlLibrary()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import XML",
+            FileTypeFilter = [XmlFile]
+        });
+        if (files.Count == 0) return null;
+        using var file = files[0];
+        await using var stream = await file.OpenReadAsync();
+        return await Task.Run(() => RekordboxXmlImporter.Parse(stream));
+    }
+
     private void NewProject(object sender, RoutedEventArgs e)
     {
-        CommitSettings();
         ShowNewProject(database.CreateProject($"New Set {DateTime.Now:dd.MM HH:mm}", project));
     }
 
@@ -147,11 +186,9 @@ public sealed partial class MainWindow : Window
         ShowSettings();
         NoProject.IsVisible = false;
         ProjectPicker.IsEnabled = true;
-        ProjectSettings.IsVisible = true;
-        AlgorithmWeightsSection.IsVisible = true;
+        ScoringSection.IsVisible = true;
         PlaylistSection.IsVisible = true;
-        SearchBox.IsVisible = true;
-        LibrarySort.IsVisible = true;
+        LibraryToolbar.IsVisible = true;
         RefreshPlaylistList();
         RefreshSet();
     }
@@ -221,10 +258,9 @@ public sealed partial class MainWindow : Window
             SetPreviewSelection(null);
             StopPreview();
             NoProject.IsVisible = true;
-            ProjectPicker.IsEnabled = ProjectSettings.IsVisible = false;
-            AlgorithmWeightsSection.IsVisible = false;
+            ProjectPicker.IsEnabled = ScoringSection.IsVisible = false;
             PlaylistSection.IsVisible = false;
-            SearchBox.IsVisible = LibrarySort.IsVisible = false;
+            LibraryToolbar.IsVisible = false;
             PlaylistList.ItemsSource = null;
             RefreshSet();
         }
@@ -232,11 +268,43 @@ public sealed partial class MainWindow : Window
 
     private void ShowSettings()
     {
-        var range = project.TempoRange;
-        MinBpmChange.Text = SignedBpm(range.Minimum);
-        MaxBpmChange.Text = SignedBpm(range.Maximum);
-        BpmRangeError.IsVisible = false;
+        UpdateBpmDirection();
         ShowAlgorithmWeights(project.Weights);
+    }
+
+    private void UpdateBpmDirection()
+    {
+        if (project.GrowBpm) GrowingBpm.IsChecked = true;
+        else DecreasingBpm.IsChecked = true;
+        if (BpmDirectionThumb.RenderTransform is TranslateTransform thumb)
+            thumb.X = project.GrowBpm ? 0 : BpmDirectionSegments.Bounds.Width / 2;
+    }
+
+    private void BpmDirectionResized(object sender, SizeChangedEventArgs e)
+    {
+        if (project == null || BpmDirectionThumb.RenderTransform is not TranslateTransform thumb) return;
+        var transitions = thumb.Transitions;
+        thumb.Transitions = null;
+        UpdateBpmDirection();
+        thumb.Transitions = transitions;
+    }
+
+    private async void BpmDirectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (project == null) return;
+        var growing = sender == GrowingBpm;
+        if (growing == project.GrowBpm) return;
+
+        try { database.SaveBpmDirection(project, growing); }
+        catch (SQLite.SQLiteException)
+        {
+            UpdateBpmDirection();
+            await ShowMessage("Tempo Direction", "Could not save the tempo direction.");
+            return;
+        }
+
+        UpdateBpmDirection();
+        RefreshRecommendations();
     }
 
     private void ShowAlgorithmWeights(RecommendationWeights weights)
@@ -296,48 +364,6 @@ public sealed partial class MainWindow : Window
         RefreshRecommendations();
     }
 
-    private void SaveSettings(object sender, RoutedEventArgs e) => CommitSettings();
-
-    private void SettingsKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        CommitSettings();
-        e.Handled = true;
-    }
-
-    private void CommitSettings()
-    {
-        if (project == null) return;
-        var minValid = TryReadBpmChange(MinBpmChange.Text, out var minimum);
-        var maxValid = TryReadBpmChange(MaxBpmChange.Text, out var maximum);
-        var error = !minValid || !maxValid ? "Use values from −300 to +300." :
-            minimum > maximum ? "Min must be ≤ Max." : null;
-        BpmRangeError.Text = error;
-        BpmRangeError.IsVisible = error != null;
-
-        if (error != null) return;
-        var current = project.TempoRange;
-        if (MinBpmChange.Text == SignedBpm(current.Minimum) && MaxBpmChange.Text == SignedBpm(current.Maximum)) return;
-        MinBpmChange.Text = SignedBpm(minimum);
-        MaxBpmChange.Text = SignedBpm(maximum);
-        if (new BpmRange(minimum, maximum) == current) return;
-
-        project.MinBpmChange = minimum;
-        project.MaxBpmChange = maximum;
-        database.SaveProject(project);
-        RefreshRecommendations();
-    }
-
-    private static bool TryReadBpmChange(string text, out double value)
-    {
-        var valid = double.TryParse(text?.Replace(',', '.').Replace('−', '-'), NumberStyles.Float,
-            CultureInfo.InvariantCulture, out value) && value is >= -300 and <= 300;
-        if (valid) value = Math.Round(value, 1);
-        return valid;
-    }
-
-    private static string SignedBpm(double value) => value.ToString("+0.##;−0.##;0", CultureInfo.InvariantCulture);
-
     private void PlaylistChanged(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox { DataContext: PlaylistRow playlist } checkbox || playlist.ProjectId != project?.Id)
@@ -385,14 +411,8 @@ public sealed partial class MainWindow : Window
     {
         if (!LibraryPanel.IsVisible) return;
         var tracks = project == null ? [] : database.GetTracks(project.Id, !project.UseEntireLibrary, SearchBox.Text);
-        tracks = LibrarySort.SelectedIndex switch
-        {
-            1 => tracks.OrderBy(track => track.Bpm > 0 ? track.Bpm : double.MaxValue).ToList(),
-            2 => tracks.OrderBy(track => HarmonicRules.NormalizeCamelot(track.Camelot) is { } code
-                ? int.Parse(code[..^1], CultureInfo.InvariantCulture) * 2 + (code[^1] - 'A') : int.MaxValue).ToList(),
-            3 => tracks.OrderBy(track => track.DurationSeconds > 0 ? track.DurationSeconds : int.MaxValue).ToList(),
-            _ => tracks
-        };
+        if (LibrarySort.SelectedItem is TrackSortOption sort)
+            tracks = SortTracks(tracks, track => track, sort).ToList();
         foreach (var track in tracks)
             track.SetPreviewState(IsPreviewTrack(track), previewPaused);
         SetPreviewItems(LibraryList, tracks);
@@ -507,25 +527,20 @@ public sealed partial class MainWindow : Window
         }
 
         var (position, replace) = RecommendationPlacement();
+        var before = TransitionMode.SelectedIndex == 1;
+        var anchorIndex = replace || before ? position : position - 1;
+        var anchor = entries[anchorIndex];
         var candidates = database.GetTracks(project.Id, !project.UseEntireLibrary, SuggestionSearch.Text);
-        var range = project.TempoRange;
-        if (WiderBpm.IsChecked == true) range = range.Widen();
-        var showAll = ShowAllCandidates.IsChecked == true || (replace && entries.Count == 1);
-        var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace, range, project.Weights,
-            RepeatArtist.IsChecked == true, showAll);
+        var recommendations = RecommendationEngine.Recommend(candidates, entries, position, replace,
+            anchor.Track, project.GrowBpm, project.Weights);
         if (recommendations.Count > 0) recommendations[0].IsTopSuggestion = true;
         foreach (var recommendation in recommendations)
             recommendation.Track.SetPreviewState(IsPreviewTrack(recommendation.Track), previewPaused);
         SetPreviewItems(RecommendationList, recommendations);
-        var before = TransitionMode.SelectedIndex == 1;
-        var anchorIndex = replace || before ? position : position - 1;
-        var anchor = entries[anchorIndex];
         var target = replace ? $"Replace #{anchorIndex + 1}"
             : before ? $"Insert before #{anchorIndex + 1}" : $"Insert after #{anchorIndex + 1}";
-        var matches = recommendations.Count == 0 ? "No matches" : $"{recommendations.Count} candidates";
-        var tempoHint = showAll ? "" : $"{SignedBpm(range.Minimum)} to {SignedBpm(range.Maximum)} BPM · ";
-        var hint = $"{target} · {matches}\n{tempoHint}Target {SignedBpm(range.Midpoint)} BPM"
-            + (recommendations.Count == 0 && !showAll ? "\nTry wider BPM or all candidates." : "");
+        var matches = recommendations.Count == 0 ? "No available tracks" : $"{recommendations.Count} candidates";
+        var hint = $"{target} · {matches}";
         RecommendationPlacementText.Text = target.ToUpperInvariant();
         RecommendationAnchorTitle.Text = anchor.Title;
         RecommendationAnchorArtist.Text = anchor.Artist;
@@ -559,7 +574,28 @@ public sealed partial class MainWindow : Window
 
     private void SuggestionSearchChanged(object sender, TextChangedEventArgs e) => RefreshRecommendations();
 
-    private void SuggestionOptionsChanged(object sender, RoutedEventArgs e) => RefreshRecommendations();
+    private static IEnumerable<T> SortTracks<T>(IEnumerable<T> rows, Func<T, TrackRecord> getTrack, TrackSortOption sort) =>
+        sort.Field switch
+        {
+            TrackSortField.Bpm => OrderByTrackValue(rows, row => getTrack(row) is { Bpm: > 0 } track &&
+                double.IsFinite(track.Bpm) ? track.Bpm : (double?)null, sort.Descending),
+            TrackSortField.Title => OrderByTrackValue(rows, row => getTrack(row).Title,
+                sort.Descending, StringComparer.OrdinalIgnoreCase),
+            TrackSortField.Camelot => OrderByTrackValue(rows, row => HarmonicRules.NormalizeCamelot(getTrack(row).Camelot)
+                is { } code ? int.Parse(code.AsSpan(0, code.Length - 1), CultureInfo.InvariantCulture) * 2 + (code[^1] - 'A')
+                : (int?)null, sort.Descending),
+            TrackSortField.Duration => OrderByTrackValue(rows, row => getTrack(row) is { DurationSeconds: > 0 } track
+                ? track.DurationSeconds : (int?)null, sort.Descending),
+            _ => rows
+        };
+
+    private static IEnumerable<T> OrderByTrackValue<T, TKey>(IEnumerable<T> rows, Func<T, TKey> getKey,
+        bool descending, IComparer<TKey> comparer = null)
+    {
+        var keyed = rows.Select(row => (Row: row, Key: getKey(row))).OrderBy(item => item.Key is null);
+        var sorted = descending ? keyed.ThenByDescending(item => item.Key, comparer) : keyed.ThenBy(item => item.Key, comparer);
+        return sorted.Select(item => item.Row);
+    }
 
     private void AddTrack(object sender, RoutedEventArgs e)
     {

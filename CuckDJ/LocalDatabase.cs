@@ -86,6 +86,7 @@ namespace CuckDJ
                 BpmLimit = source?.BpmLimit ?? 8,
                 MinBpmChange = source?.MinBpmChange,
                 MaxBpmChange = source?.MaxBpmChange,
+                PreferGrowingBpm = source?.GrowBpm,
                 TempoWeight = source?.TempoWeight,
                 CamelotWeight = source?.CamelotWeight,
                 GenreWeight = source?.GenreWeight,
@@ -232,6 +233,12 @@ namespace CuckDJ
             project.TempoWeight = weights.Tempo;
             project.CamelotWeight = weights.Camelot;
             project.GenreWeight = weights.Genre;
+        }
+
+        internal void SaveBpmDirection(ProjectRow project, bool growing)
+        {
+            connection.Execute("UPDATE Projects SET PreferGrowingBpm = ? WHERE Id = ?", growing, project.Id);
+            project.PreferGrowingBpm = growing;
         }
 
         private void WriteSetOrder(int projectId, IList<SetEntry> entries)

@@ -10,12 +10,11 @@ public sealed partial class MainWindow
     private async void ExportM3u(object sender, RoutedEventArgs e)
     {
         if (project == null || entries.Count == 0 || exporting || importingLibrary) return;
-        CommitSettings();
         var exportProject = project;
         var snapshot = entries.ToList();
         var fileName = string.Join("_", project.Name.Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
         exporting = true;
-        ImportButton.IsEnabled = false;
+        ImportButton.IsEnabled = ImportUsbButton.IsEnabled = false;
         RefreshSummary();
         try
         {
@@ -48,7 +47,7 @@ public sealed partial class MainWindow
         finally
         {
             exporting = false;
-            ImportButton.IsEnabled = true;
+            ImportButton.IsEnabled = ImportUsbButton.IsEnabled = true;
             if (IsVisible) RefreshSummary();
         }
     }
