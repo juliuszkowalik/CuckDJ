@@ -484,8 +484,7 @@ public sealed partial class MainWindow : Window
     private static bool SameTrackDetails(TrackRecord left, TrackRecord right) =>
         left == null || right == null ? left == right :
         left.Title == right.Title && left.Artist == right.Artist && left.Genre == right.Genre &&
-        left.Bpm.Equals(right.Bpm) && left.BeatGridStart == right.BeatGridStart && left.BeatGridBpm == right.BeatGridBpm &&
-        left.Camelot == right.Camelot && left.DurationSeconds == right.DurationSeconds &&
+        left.Bpm.Equals(right.Bpm) && left.Camelot == right.Camelot && left.DurationSeconds == right.DurationSeconds &&
         TrackRecord.FilePathComparer.Equals(left.FilePath, right.FilePath);
 
     private void RefreshSummary()

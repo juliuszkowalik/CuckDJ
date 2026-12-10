@@ -48,7 +48,6 @@ internal static class RekordboxUsbImporter
             var title = ReadTrackString(data, 17);
             if (string.IsNullOrWhiteSpace(title)) title = ReadTrackString(data, 19);
             var tonality = keys.GetValueOrDefault(U32(data, 32), "");
-            var grid = ReadBeatGrid(DevicePath(root, ReadTrackString(data, 14)));
             result.Tracks.Add(new TrackRecord
             {
                 SourceKey = TrackKey(id),
@@ -59,8 +58,6 @@ internal static class RekordboxUsbImporter
                 Tonality = tonality,
                 Camelot = HarmonicRules.ToCamelot(tonality),
                 DurationSeconds = U16(data, 84),
-                BeatGridStart = grid?.Start,
-                BeatGridBpm = grid?.Bpm,
                 FilePath = DevicePath(root, path)
             });
         }
@@ -244,44 +241,6 @@ internal static class RekordboxUsbImporter
         return encoding.GetString(Bytes(row, offset + 4, length));
     }
 
-    private static (double Start, double Bpm)? ReadBeatGrid(string path)
-    {
-        if (!File.Exists(path)) return null;
-        try
-        {
-            using var stream = File.OpenRead(path);
-            Span<byte> header = stackalloc byte[12];
-            stream.ReadExactly(header);
-            if (!header[..4].SequenceEqual("PMAI"u8)) return null;
-            var start = BigEndian32(header[4..]);
-            var length = BigEndian32(header[8..]);
-            if (start < header.Length || length > stream.Length) return null;
-            stream.Position = start;
-
-            Span<byte> grid = stackalloc byte[20];
-            while (stream.Position <= (long)length - header.Length)
-            {
-                var position = stream.Position;
-                stream.ReadExactly(header);
-                var tagLength = BigEndian32(header[8..]);
-                if (tagLength < header.Length || position + tagLength > length) return null;
-                // PQTZ stores the count followed by 8-byte beats. CuckDJ uses the first beat and its tempo.
-                if (header[..4].SequenceEqual("PQTZ"u8) && tagLength >= header.Length + grid.Length)
-                {
-                    stream.ReadExactly(grid);
-                    var bpm = BinaryPrimitives.ReadUInt16BigEndian(grid[14..]) / 100.0;
-                    if (BigEndian32(grid[8..]) > 0 && bpm > 0)
-                        return (BigEndian32(grid[16..]) / 1000.0, bpm);
-                }
-                stream.Position = position + tagLength;
-            }
-        }
-        catch (IOException) { /* Optional analysis files may be missing, incomplete, or unavailable. */ }
-        catch (UnauthorizedAccessException) { }
-        return null;
-    }
-
-    private static uint BigEndian32(ReadOnlySpan<byte> data) => BinaryPrimitives.ReadUInt32BigEndian(data);
     private static uint U32(ReadOnlySpan<byte> data, int offset = 0) =>
         BinaryPrimitives.ReadUInt32LittleEndian(Bytes(data, offset, 4));
     private static ushort U16(ReadOnlySpan<byte> data, int offset = 0) =>

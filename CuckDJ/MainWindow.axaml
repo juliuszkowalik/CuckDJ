@@ -208,31 +208,29 @@
                         <StackPanel x:Name="ScoringSection" Spacing="8" IsVisible="False"
                                     KeyDown="AlgorithmWeightsKeyDown">
                             <Border Height="1" Background="{StaticResource RuleBrush}" />
-                            <TextBlock Text="Scoring" FontSize="16" FontWeight="SemiBold" />
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="Tempo direction" />
-                                <Border Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource RuleBrush}"
-                                        BorderThickness="1" CornerRadius="8" Padding="2" ClipToBounds="True">
-                                    <Grid x:Name="BpmDirectionSegments" ColumnDefinitions="*,*" Height="28" SizeChanged="BpmDirectionResized">
-                                        <Border x:Name="BpmDirectionThumb" Background="{StaticResource AccentBrush}"
-                                                CornerRadius="5" IsHitTestVisible="False">
-                                            <Border.RenderTransform>
-                                                <TranslateTransform>
-                                                    <TranslateTransform.Transitions>
-                                                        <Transitions>
-                                                            <DoubleTransition Property="X" Duration="0:0:0.18" Easing="CubicEaseOut" />
-                                                        </Transitions>
-                                                    </TranslateTransform.Transitions>
-                                                </TranslateTransform>
-                                            </Border.RenderTransform>
-                                        </Border>
-                                        <RadioButton x:Name="GrowingBpm" GroupName="BpmDirection" Classes="bpm-direction"
-                                                     Content="Growing" Click="BpmDirectionChanged" />
-                                        <RadioButton Grid.Column="1" x:Name="DecreasingBpm" GroupName="BpmDirection"
-                                                     Classes="bpm-direction" Content="Decreasing" Click="BpmDirectionChanged" />
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
+                            <TextBlock Classes="heading" Text="Scoring" />
+                            <Border Background="{StaticResource RaisedBrush}" BorderBrush="{StaticResource RuleBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="2" ClipToBounds="True">
+                                <Grid x:Name="BpmDirectionSegments" ColumnDefinitions="*,*" Height="28"
+                                      AutomationProperties.Name="Tempo direction" SizeChanged="BpmDirectionResized">
+                                    <Border x:Name="BpmDirectionThumb" Background="{StaticResource AccentBrush}"
+                                            CornerRadius="5" IsHitTestVisible="False">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform>
+                                                <TranslateTransform.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="X" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                                                    </Transitions>
+                                                </TranslateTransform.Transitions>
+                                            </TranslateTransform>
+                                        </Border.RenderTransform>
+                                    </Border>
+                                    <RadioButton x:Name="GrowingBpm" GroupName="BpmDirection" Classes="bpm-direction"
+                                                 Content="Growing" Click="BpmDirectionChanged" />
+                                    <RadioButton Grid.Column="1" x:Name="DecreasingBpm" GroupName="BpmDirection"
+                                                 Classes="bpm-direction" Content="Decreasing" Click="BpmDirectionChanged" />
+                                </Grid>
+                            </Border>
                             <Grid ColumnDefinitions="*,50" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="4">
                                 <TextBlock Text="Tempo" VerticalAlignment="Center" />
                                 <TextBox Grid.Column="1" x:Name="TempoWeightInput" MinWidth="0"
@@ -484,9 +482,9 @@
         </Grid>
 
         <Border Grid.Row="2" BorderBrush="{StaticResource RuleBrush}" BorderThickness="0,1,0,0" Padding="20,12">
-            <Grid ColumnDefinitions="*,1.8*,*" RowDefinitions="Auto,Auto,Auto"
+            <Grid ColumnDefinitions="*,1.8*,*" RowDefinitions="Auto,Auto"
                   ColumnSpacing="12" RowSpacing="2">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Grid Grid.RowSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <TextBlock Classes="muted preview-caption" Text="Preview" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" x:Name="PreviewTrackText" Text="Nothing playing" FontWeight="SemiBold"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -508,24 +506,6 @@
                     <TextBlock x:Name="PreviewTime" Classes="muted" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <Button Grid.Column="1" x:Name="AudioButton" Classes="compact" Content="Audio" Click="ShowAudioSettings"
                             ToolTip.Tip="Preview audio settings" />
-                </Grid>
-                <Button Grid.Row="1" Grid.Column="0" x:Name="MixButton" Classes="compact" Content="Mix selected"
-                        Click="ToggleMixPreview" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                        ToolTip.Tip="Play one track, select another, then mix them" IsEnabled="False" />
-                <Grid Grid.Row="2" Grid.ColumnSpan="3" x:Name="MixControls" ColumnDefinitions="*,Auto"
-                      ColumnSpacing="12" Margin="0,6,0,0" IsVisible="False">
-                    <TextBlock x:Name="MixTrackText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="SyncMixButton" Classes="compact" Content="Sync off" Click="ToggleMixSync" />
-                        <Button Classes="compact" Content="−20 ms" Click="NudgeMixEarlier"
-                                ToolTip.Tip="Move the second track 20 ms earlier" />
-                        <Button Classes="compact" Content="+20 ms" Click="NudgeMixLater"
-                                ToolTip.Tip="Move the second track 20 ms later" />
-                        <Slider x:Name="MixBalance" Classes="preview-seek" Value="0.5" Minimum="0" Maximum="1"
-                                SmallChange="0.05" LargeChange="0.1" Width="80" VerticalAlignment="Center"
-                                AutomationProperties.Name="Mix balance" ToolTip.Tip="Balance between the first and second tracks"
-                                ValueChanged="MixBalanceChanged" />
-                    </StackPanel>
                 </Grid>
             </Grid>
         </Border>
