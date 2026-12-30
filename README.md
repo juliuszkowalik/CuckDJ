@@ -1,46 +1,46 @@
 ﻿# CuckDJ
 
-CuckDJ to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z biblioteki rekordboxa. Zaimportuj playlisty, dobierz i odsłuchaj kolejne utwory, a gotową setlistę zapisz jako plik M3U8.
+CuckDJ is a local desktop application built with Avalonia and .NET for building DJ sets from your rekordbox library. Import playlists, browse and preview next track suggestions, and export the finished setlist as an M3U8 file.
 
-## Możliwości
+## Features
 
-- Import biblioteki rekordbox z pliku XML lub z USB w formacie Device Library.
-- Propozycje kolejnych utworów na podstawie tempa, tonacji Camelot i gatunku.
-- Osobne sety z własnym wyborem playlist i ustawieniami punktacji.
-- Zmiana kolejności utworów, odsłuch plików audio na Windows i eksport setlisty do M3U8.
+- Import your rekordbox library from an XML file or a USB drive in Device Library format.
+- Track suggestions scored by tempo (BPM), Camelot key, and genre.
+- Separate sets with independent playlist selections and scoring settings.
+- Track reordering, audio preview on Windows, and setlist export to M3U8.
 
-## Uruchomienie
+## Running
 
-Zainstaluj .NET SDK 10 lub nowszy i uruchom polecenia w katalogu repozytorium.
+Install .NET SDK 10 or newer and run the following commands from the repository root:
 
 ```sh
 dotnet build CuckDJ.slnx
 dotnet run --project CuckDJ
 ```
 
-W Riderze otwórz `CuckDJ.slnx` i uruchom projekt `CuckDJ` jako aplikację .NET.
+In Rider, open `CuckDJ.slnx` and run the `CuckDJ` project as a .NET application.
 
-## Układanie seta
+## Building a Set
 
-1. Użyj **Import USB**, aby wybrać dysk USB lub folder ze skopiowanym eksportem rekordboxa. Możesz też wyeksportować bibliotekę jako XML i użyć **Import XML**. W menu **⋯** obok listy setów wybierz **New set**, aby utworzyć pustą setlistę. W sekcji **Playlists** wybierz playlisty dla danego seta lub użyj **Select all** w menu tej sekcji, aby przeglądać całą bibliotekę.
-2. W menu **⋯** obok listy setów wybierz **Rename set**, aby zmienić nazwę, albo **Delete set**, aby usunąć zapisany projekt po potwierdzeniu. W sekcji **Scoring** wybierz **Growing** lub **Decreasing**. Domyślna opcja **Growing** premiuje wzrost tempa. Wybór zapisuje się dla danego seta. Biblioteka pozostaje dostępna również po usunięciu ostatniego seta.
-3. Dodaj pierwszy utwór przyciskiem **+** lub przeciągnij go za uchwyt. Od tego momentu bibliotekę zastępuje panel **Track Suggestions**. Wybierz koniec seta, miejsce obok zaznaczonego utworu lub jego podmianę. Kolejność zmienisz, przeciągając uchwyt lub używając **Alt+↑** i **Alt+↓**. Na Windows **Spacja** odtwarza, wstrzymuje lub wznawia utwór z aktywnego zaznaczenia. Przyciskami **‹** i **›** pod paskiem odsłuchu przejdziesz do sąsiednich utworów na tej samej liście. W **Audio** wybierzesz wyjście WASAPI lub ASIO. Użyj **Undo** lub **Ctrl+Z**, aby cofnąć ostatnią edycję seta w bieżącej sesji. **Clear Set** opróżnia setlistę po potwierdzeniu.
-4. Kliknij **Export M3U8**, aby zapisać setlistę w UTF-8 w kolejności widocznej w aplikacji. Przed zapisem aplikacja wyświetli ewentualne problemy ze ścieżkami. W menu **⋯** przy utworze z brakującym plikiem użyj **Relink audio**, aby wskazać plik lub folder zastępczy. Jeśli wybierzesz eksport mimo ostrzeżenia, M3U8 zachowa znane ścieżki do niedostępnych plików i pominie pozycje bez poprawnej ścieżki.
+1. Use **Import USB** to select a USB drive or a folder containing a copied rekordbox export. Alternatively, export your library as XML and use **Import XML**. In the **⋯** menu next to the set list, choose **New set** to create an empty setlist. In the **Playlists** section, select playlists for the current set or use **Select all** in that section's menu to browse the entire library.
+2. In the **⋯** menu next to the set list, choose **Rename set** to rename a project or **Delete set** to delete a saved project after confirmation. In the **Scoring** section, choose **Growing** or **Decreasing**. The default **Growing** option favors increasing tempo. This preference is saved per set. Your library remains available even after deleting the last set.
+3. Add the first track using the **+** button or by dragging it by its handle. From that point on, the library view is replaced by the **Track Suggestions** panel. Choose to add to the end of the set, insert next to the selected track, or replace it. Reorder tracks by dragging the handle or using **Alt+↑** and **Alt+↓**. On Windows, **Space** plays, pauses, or resumes the currently selected track. Use the **‹** and **›** buttons below the preview bar to move to adjacent tracks in the same list. In **Audio**, choose a WASAPI or ASIO output device. Use **Undo** or **Ctrl+Z** to undo the last set edit in the current session. **Clear Set** empties the setlist after confirmation.
+4. Click **Export M3U8** to save the setlist in UTF-8 in the order shown in the app. Before saving, the app reports any path issues. In the **⋯** menu next to a track with a missing file, use **Relink audio** to point to a replacement file or folder. If you choose to export despite a warning, the M3U8 file keeps known paths to unavailable files and omits entries without a valid path.
 
-Po najechaniu kursorem na propozycję widać wynik i punkty za tempo, Camelot i gatunek. Najwięcej punktów za tempo daje to samo BPM co w utworze pokazanym nad listą propozycji. Wśród zbliżonych zmian **Growing** premiuje wyższe BPM, a **Decreasing** niższe. Odległość tempa uwzględnia half-time i double-time. Przy wstawianiu lub podmianie w środku seta aplikacja sprawdza tonację, gatunek i wykonawcę po obu stronach. Czas seta to suma długości utworów.
+Hovering over a suggestion displays its total score along with points for tempo, Camelot key, and genre. The highest tempo score goes to tracks matching the BPM of the reference track shown above the suggestions list. Among similar tempo changes, **Growing** favors higher BPM and **Decreasing** favors lower BPM. Tempo distance accounts for half-time and double-time matches. When inserting or replacing in the middle of a set, the app evaluates key, genre, and artist on both sides. Set duration is the sum of all track lengths.
 
-Import USB czyta rekordbox Device Library z pliku `PIONEER/rekordbox/export.pdb` i zachowuje foldery playlist. Do odsłuchu używa plików audio z USB lub z kopii eksportu, więc zachowaj strukturę folderów. Jeśli na dysku jest tylko OneLibrary (`exportLibrary.db`), najpierw zsynchronizuj biblioteki w rekordboxie. [Instrukcja synchronizacji rekordboxa](https://rekordbox.com/en/support/faq/onelibrary-7/)
+**Import USB** reads the rekordbox Device Library from `PIONEER/rekordbox/export.pdb` and preserves playlist folders. Audio preview uses the audio files from the USB drive or copied export, so keep the folder structure intact. If the drive only contains OneLibrary (`exportLibrary.db`), sync your libraries in rekordbox first. [rekordbox sync guide](https://rekordbox.com/en/support/faq/onelibrary-7/)
 
-Propozycje obejmują wszystkie utwory z wybranych playlist, których jeszcze nie ma w secie. Wyszukiwarka zawęża tę listę. Niedopasowanie tempa lub tonacji obniża punktację, a wspólny wykonawca odejmuje 10 punktów za przejście. Przy dwóch sąsiadach kara jest uśredniana.
+Suggestions include all tracks from the selected playlists that are not yet in the set. The search bar filters this list. Tempo or key mismatches lower the score, and sharing an artist subtracts 10 points per transition. When there are two adjacent tracks, the penalty is averaged.
 
-W sekcji **Scoring** ustawisz wagi dla danego seta. Domyślne wartości to 32 za tempo, 32 za Camelot i 8 za gatunek. Kliknij **Apply**, aby zapisać wagi i przeliczyć propozycje, lub **Reset**, aby przywrócić domyślne wagi. Waga 0 wyłącza punktację dla danego kryterium.
+In the **Scoring** section, you can configure weights per set. The default values are 32 for tempo, 32 for Camelot key, and 8 for genre. In the **⋯** menu, choose **Apply** to save weights and recalculate suggestions, or **Reset** to restore the defaults. Setting a weight to 0 disables scoring for that criterion.
 
-## Dane lokalne
+## Local Data
 
-Wspólna biblioteka, sety i ustawienia zapisują się w bazie SQLite w katalogu danych lokalnych użytkownika, w pliku `CuckDJ/vibesetlist.sqlite3`. Na Windows jest to `%LOCALAPPDATA%\CuckDJ\vibesetlist.sqlite3`. Jeśli pod nową ścieżką nie ma bazy, CuckDJ otwiera istniejącą bazę Avalonia z katalogu `VibeSetlistCreator`.
+The shared library, sets, and settings are stored in a SQLite database in the user's local application data directory at `CuckDJ/vibesetlist.sqlite3`. On Windows, this is `%LOCALAPPDATA%\CuckDJ\vibesetlist.sqlite3`. If no database exists at the new path, CuckDJ opens any existing Avalonia database from the `VibeSetlistCreator` directory.
 
-Baza obsługuje dane poprzedniej wersji. Aby przenieść dotychczasowe projekty na Windows, zamknij obie aplikacje, zrób kopię zapasową i skopiuj plik `vibesetlist.sqlite3` z katalogu `LocalState` starego pakietu UWP do nowego katalogu danych. Wykonaj to przed dodaniem projektów w wersji Avalonia, ponieważ plik bazy zawiera wszystkie projekty.
+The database is compatible with data from the previous version. To migrate existing projects on Windows, close both apps, make a backup, and copy `vibesetlist.sqlite3` from the old UWP package's `LocalState` directory to the new data directory. Do this before adding projects in the Avalonia version, as the database file contains all projects.
 
-Przy pierwszym uruchomieniu aplikacja scala dawne kopie biblioteki ze wszystkich zapisanych setów i zachowuje kolejność utworów w setlistach. **Import USB** i **Import XML** odświeżają tę samą wspólną bibliotekę. Utwory użyte w zapisanych setach pozostają w tych setach także wtedy, gdy brakuje ich w nowym eksporcie.
+On first launch, the app merges legacy library copies across all saved sets while preserving track order in setlists. Both **Import USB** and **Import XML** refresh the same shared library. Tracks used in saved sets remain in those sets even if they are missing from a new export.
 
-Eksport korzysta ze ścieżek zapisanych w XML lub poprawionych przez **Relink audio**.
+Export uses the paths stored in the XML or updated via **Relink audio**.
