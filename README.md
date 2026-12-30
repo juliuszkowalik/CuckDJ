@@ -1,6 +1,13 @@
 ﻿# CuckDJ
 
-CuckDJ 1.2.2 to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z eksportu XML lub biblioteki USB rekordboxa i zapisywania ich jako playlisty M3U8.
+CuckDJ to lokalna aplikacja desktopowa w Avalonia i .NET do układania setów DJ-skich z biblioteki rekordboxa. Zaimportuj playlisty, dobierz i odsłuchaj kolejne utwory, a gotową setlistę zapisz jako plik M3U8.
+
+## Możliwości
+
+- Import biblioteki rekordbox z pliku XML lub z USB w formacie Device Library.
+- Propozycje kolejnych utworów na podstawie tempa, tonacji Camelot i gatunku.
+- Osobne sety z własnym wyborem playlist i ustawieniami punktacji.
+- Zmiana kolejności utworów, odsłuch plików audio na Windows i eksport setlisty do M3U8.
 
 ## Uruchomienie
 
