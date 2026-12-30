@@ -14,15 +14,10 @@ namespace CuckDJ
 
         private static string GetDefaultPath()
         {
-            const string databaseName = "vibesetlist.sqlite3";
             var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var folder = Path.Combine(dataDirectory, "CuckDJ");
-            var path = Path.Combine(folder, databaseName);
-            var previousPath = Path.Combine(dataDirectory, "VibeSetlistCreator", databaseName);
-            if (!File.Exists(path) && File.Exists(previousPath)) return previousPath;
-
             Directory.CreateDirectory(folder);
-            return path;
+            return Path.Combine(folder, "cuckdj.sqlite3");
         }
 
         public LocalDatabase(string path)

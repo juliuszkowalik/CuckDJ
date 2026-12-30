@@ -37,9 +37,9 @@ In the **Scoring** section, you can configure weights per set. The default value
 
 ## Local Data
 
-The shared library, sets, and settings are stored in a SQLite database in the user's local application data directory at `CuckDJ/vibesetlist.sqlite3`. On Windows, this is `%LOCALAPPDATA%\CuckDJ\vibesetlist.sqlite3`. If no database exists at the new path, CuckDJ opens any existing Avalonia database from the `VibeSetlistCreator` directory.
+The shared library, sets, and settings are stored in `CuckDJ/cuckdj.sqlite3` under the user's local application data directory. On Windows, the path is `%LOCALAPPDATA%\CuckDJ\cuckdj.sqlite3`.
 
-The database is compatible with data from the previous version. To migrate existing projects on Windows, close both apps, make a backup, and copy `vibesetlist.sqlite3` from the old UWP package's `LocalState` directory to the new data directory. Do this before adding projects in the Avalonia version, as the database file contains all projects.
+To migrate projects from an earlier version, close the app and back up your existing `.sqlite3` database. On Windows, look for it in the previous installation's local application data folder or the UWP package's `LocalState` directory. Before launching CuckDJ, copy the existing database to the path above and name the copy `cuckdj.sqlite3`. If a database already exists at that path, back it up before replacing it.
 
 On first launch, the app merges legacy library copies across all saved sets while preserving track order in setlists. Both **Import USB** and **Import XML** refresh the same shared library. Tracks used in saved sets remain in those sets even if they are missing from a new export.
 

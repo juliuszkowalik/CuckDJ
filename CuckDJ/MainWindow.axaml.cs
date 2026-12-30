@@ -14,8 +14,8 @@ namespace CuckDJ;
 
 public sealed partial class MainWindow : Window
 {
-    private static readonly DataFormat<TrackRecord> LibraryDrag = DataFormat.CreateInProcessFormat<TrackRecord>("vibe-library-track");
-    private static readonly DataFormat<SetEntry> SetDrag = DataFormat.CreateInProcessFormat<SetEntry>("vibe-set-entry");
+    private static readonly DataFormat<TrackRecord> LibraryDrag = DataFormat.CreateInProcessFormat<TrackRecord>("cuckdj-library-track");
+    private static readonly DataFormat<SetEntry> SetDrag = DataFormat.CreateInProcessFormat<SetEntry>("cuckdj-set-entry");
     private static readonly IBrush BpmBrush = new SolidColorBrush(Color.Parse("#CCF586"));
     private static readonly IBrush ChartGridBrush = new SolidColorBrush(Color.Parse("#393B40"));
     private static readonly FilePickerFileType XmlFile = new("rekordbox XML") { Patterns = ["*.xml"] };
